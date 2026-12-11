@@ -20,6 +20,8 @@ interface Ramp {
   casing: string;
   trailLine: string;
   trailMuted: string;
+  /** The rest of the selected flight's route. */
+  routeLine: string;
 }
 
 /**
@@ -47,6 +49,7 @@ const RAMPS: Record<Theme, Ramp> = {
     casing: "#07080a",
     trailLine: "#eceae6",
     trailMuted: "#a4abb6",
+    routeLine: "#eceae6",
   },
   light: {
     stops: [
@@ -66,7 +69,17 @@ const RAMPS: Record<Theme, Ramp> = {
     casing: "#ffffff",
     trailLine: "#1a1d22",
     trailMuted: "#5d646f",
+    routeLine: "#1a1d22",
   },
+};
+
+/**
+ * The flight deck view recolours the selection the way cockpit displays do: cyan for the selected aircraft,
+ * magenta for its route. Deeper tones on the light map keep both readable against land and water.
+ */
+const INSTRUMENT_RAMPS: Record<Theme, Ramp> = {
+  dark: { ...RAMPS.dark, accent: [79, 214, 232], routeLine: "#e061e8" },
+  light: { ...RAMPS.light, accent: [0, 128, 150], routeLine: "#b0179f" },
 };
 
 /** The theme the map currently shows (the globe is always dark); set by the map controller. */
@@ -77,8 +90,13 @@ export function setPaletteTheme(theme: Theme): void {
 export function paletteTheme(): Theme {
   return current;
 }
+/** Whether the map uses the flight deck's colours for the selection; set by the map controller. */
+let instrument = false;
+export function setPaletteInstrument(on: boolean): void {
+  instrument = on;
+}
 export function ramp(theme: Theme = current): Ramp {
-  return RAMPS[theme];
+  return (instrument ? INSTRUMENT_RAMPS : RAMPS)[theme];
 }
 
 export const GHOST_RGB: Rgb = RAMPS.dark.ghost;

@@ -4,7 +4,7 @@ import { DEFAULT_VIEW, parseUrlState, preservedParams, serializeUrlState } from 
 
 describe("url state", () => {
   it("round trips the view", () => {
-    const v = { lat: 52.2297, lon: 21.0122, zoom: 8.25, selected: "48ad08", airport: null, filters: DEFAULT_FILTERS, trails: 0 as const, globe: false };
+    const v = { lat: 52.2297, lon: 21.0122, zoom: 8.25, selected: "48ad08", airport: null, filters: DEFAULT_FILTERS, trails: 0 as const, globe: false, deck: false };
     expect(parseUrlState(`?${serializeUrlState(v)}`)).toEqual(v);
   });
 
@@ -12,6 +12,14 @@ describe("url state", () => {
     expect(parseUrlState(`?${serializeUrlState({ ...DEFAULT_VIEW, globe: true })}`).globe).toBe(true);
     expect(serializeUrlState(DEFAULT_VIEW)).not.toContain("g=");
     expect(preservedParams("?g=1&e2e=1").has("g")).toBe(false);
+  });
+
+  it("round trips the flight deck view and leaves the standard view out of the URL", () => {
+    expect(parseUrlState(`?${serializeUrlState({ ...DEFAULT_VIEW, deck: true })}`).deck).toBe(true);
+    expect(serializeUrlState({ ...DEFAULT_VIEW, deck: true })).toContain("fd=1");
+    expect(serializeUrlState(DEFAULT_VIEW)).not.toContain("fd=");
+    expect(parseUrlState("?fd=yes").deck).toBe(false);
+    expect(preservedParams("?fd=1&e2e=1").has("fd")).toBe(false);
   });
 
   it("falls back to defaults on junk", () => {
