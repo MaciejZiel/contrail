@@ -732,9 +732,10 @@ def create_app(settings: Settings | None = None, provider: TileProvider | None =
         prefetch_always=settings.prefetch_always,
         traffic_mask=traffic_tiles,
     )
-    index = AircraftIndex()
+    # the index serves what the map can still show: live aircraft and ghosts, nothing older
+    index = AircraftIndex(max_age_s=max(settings.ghost_age_s, settings.max_tile_age_s))
     cache.listeners.append(index.update)
-    cache.expire_listeners.append(lambda tile: index.update(tile, [], 0.0))
+    cache.expire_listeners.append(index.forget)
     db_path = None
     if settings.data_dir:
         os.makedirs(settings.data_dir, exist_ok=True)
