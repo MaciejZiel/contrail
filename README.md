@@ -5,7 +5,7 @@
 <h1 align="center">Contrail</h1>
 
 <p align="center">
-  <b>A fast, smooth live air-traffic map you can run on your own server.</b>
+  <b>A live air-traffic map built on a free, rate-limited ADS-B API and served from an Android phone. One shared tile cache spends 0.15 requests per second for every viewer.</b>
 </p>
 
 <p align="center">
@@ -30,18 +30,18 @@
 
 <p align="center"><sub>This screenshot and the demo-mode gallery below use the built-in demo mode: the aircraft are synthetic. With the real feed the map looks the same.</sub></p>
 
-## Features
+## What it does
 
-- **Smooth live map.** Every aircraft is extrapolated each frame from its track and ground speed and eased towards each new fix, so nothing jumps and nothing fades with age. How old the data is shows in a small status chip, never by hiding aircraft. About 60 fps with 15,000 aircraft on an integrated GPU.
-- **Globe mode.** One switch turns the map into a globe (MapLibre's globe projection). Aircraft are projected by the app's own code, which agrees with MapLibre to the pixel, hidden behind the horizon and faded near the edge, so it costs the same per frame as the flat map. It is a plain dark sphere over a field of faint stars. Routes are great circles and the globe flattens into the map as you zoom in. The choice is part of the URL (`g=1`).
-- **Flight panel.** Photo, callsign, airline, type, registration, route (from and to), live altitude, speed, vertical rate, squawk, altitude / speed / vertical-rate history, the whole track coloured by altitude, the rest of the route as a dashed line, distance flown and remaining, and an arrival estimate (clearly labelled as an estimate).
-- **Recent tracks for every aircraft.** Turn on 30 or 60 minute tracks and each aircraft in view gets a line behind it, coloured by its altitude. They are drawn from the server's own record of what it has seen, so they cost no extra request to the ADS-B source; they start when the server first saw the aircraft, not at take-off, and appear from zoom 6 (below that there are too many aircraft to read).
-- **Search** by callsign, registration, ICAO24, airport or airline, with a keyboard-friendly dropdown.
-- **Airport view.** Click an airport on the map for decoded METAR and TAF, the airport's type, runways with length and surface, radio frequencies and links (OurAirports data), and counts and lists of arriving, departing and parked aircraft within 10 nm. Those are inferred from position and vertical rate, or from a route the server already knows; it is not a timetable.
-- **Filters** for altitude, airline, callsign prefix (several at once, for example `LO, RYR`), aircraft type (ICAO codes, several at once, `A32*` for a family; type a name to find the code) and ground traffic; everything, including the view, the selection, the filters and the track length, lives in the URL so any state can be shared.
-- **Polite to the data source.** The public ADSB.lol API is rate limited in practice (27 to 43 percent of requests got HTTP 429 in our tests), so the server keeps one shared request budget and tiles can be minutes old; the status chip shows how old. See "Data sources and limits" below.
-- **Phone-first layout**: a bottom sheet with three snap points on small screens, a side panel on desktop.
-- **Demo mode** with synthetic traffic, used by CI and for offline screenshots.
+- Every aircraft is extrapolated each frame from its track and ground speed and eased towards each new fix, so nothing jumps and nothing fades with age. How old the data is shows in a small status chip, never by hiding aircraft. About 60 fps with 15,000 aircraft on an integrated GPU.
+- One switch turns the map into a globe (MapLibre's globe projection). Aircraft are projected by the app's own code, which agrees with MapLibre to the pixel, hidden behind the horizon and faded near the edge, so it costs the same per frame as the flat map. It is a plain dark sphere over a field of faint stars. Routes are great circles and the globe flattens into the map as you zoom in. The choice is part of the URL (`g=1`).
+- The flight panel has the photo, callsign, airline, type, registration, route (from and to), live altitude, speed, vertical rate, squawk, altitude / speed / vertical-rate history, the whole track coloured by altitude, the rest of the route as a dashed line, distance flown and remaining, and an arrival estimate (clearly labelled as an estimate).
+- Recent tracks: turn on 30 or 60 minute tracks and each aircraft in view gets a line behind it, coloured by its altitude. They are drawn from the server's own record of what it has seen, so they cost no extra request to the ADS-B source; they start when the server first saw the aircraft, not at take-off, and appear from zoom 6 (below that there are too many aircraft to read).
+- Search by callsign, registration, ICAO24, airport or airline, with a keyboard-friendly dropdown.
+- Click an airport on the map for decoded METAR and TAF, the airport's type, runways with length and surface, radio frequencies and links (OurAirports data), and counts and lists of arriving, departing and parked aircraft within 10 nm. Those are inferred from position and vertical rate, or from a route the server already knows; it is not a timetable.
+- Filters for altitude, airline, callsign prefix (several at once, for example `LO, RYR`), aircraft type (ICAO codes, several at once, `A32*` for a family; type a name to find the code) and ground traffic; everything, including the view, the selection, the filters and the track length, lives in the URL so any state can be shared.
+- The public ADSB.lol API is rate limited in practice (27 to 43 percent of my requests got HTTP 429), so the server keeps one shared request budget and tiles can be minutes old; the status chip shows how old. See "Data sources and limits" below.
+- On small screens the panel is a bottom sheet with three snap points on small screens, a side panel on desktop.
+- A demo mode with synthetic traffic, used by CI and for offline screenshots.
 
 ## Screenshots
 
@@ -110,7 +110,8 @@ cd ../web && npm ci && npm run dev               # app on http://localhost:5173 
 | `UPSTREAM_BUDGET_RPS` | `0.15` | upper bound for requests per second to ADSB.lol (adapts downwards on 429) |
 | `PREFETCH_REGIONS` | Europe, US East, US West, eleven hubs | background coverage plan `name:south,north,west,east:priority:interval_s;...` (`all` for the world, `off` disables) |
 | `PREFETCH_ALWAYS` | `1` | prefetch even with no viewers (`0`: only for 15 minutes after the last viewer) |
-| `MAX_TILE_AGE_S` | `900` | tiles older than this are not served; the map dims data older than two thirds of it |
+| `MAX_TILE_AGE_S` | `900` | data older than this counts as stale (`/health` fails); the map dims data older than two thirds of it |
+| `GHOST_AGE_S` | `1800` | tile data is still served, drawn as grey ghosts, up to this age; then it is dropped |
 | `DATA_DIR` | `./data` | SQLite trail checkpoints |
 | `GZIP` | `1` | compress responses (turn off behind nginx) |
 | `USER_AGENT_CONTACT` | repo URL | included in the User-Agent sent to upstream services; set your own |
@@ -131,7 +132,7 @@ flowchart LR
     Browser -. "photos, called by the browser" .-> PS["Planespotters"]
 ```
 
-- The server keeps a **tile cache** (5 degree tiles) that is filled on demand, shared by every viewer, and refreshed under a global request budget. Responses are a **compact binary format** (32 bytes per aircraft; 15,000 aircraft are about 300 KB gzipped, against 3.4 MB of JSON in the previous version), with a strong ETag so unchanged areas cost a 304.
+- The server keeps a **tile cache** (5 degree tiles) that is filled on demand, shared by every viewer, and refreshed under a global request budget. Responses are a **compact binary format** (32 bytes per aircraft; 15,000 aircraft are about 300 KB gzipped, against 3.4 MB of JSON in the previous version), with a weak ETag (the body carries the server time) so unchanged areas cost a 304.
 - At low zoom the server returns one representative aircraft per screen-sized grid cell, so weak devices never draw tens of thousands of icons. Full density from zoom 7.
 - Recent tracks for all aircraft in view come from `/api/v1/trails`, which reads the trail memory below for one box: at most 400 aircraft (nearest the centre), each thinned to 40 points, refreshed every 15 s while switched on and once after a pan or zoom has been still for 300 ms. The request is not free: with 12,000 trails of 30 minutes (`server/scripts/bench_trails.py`) one request takes about 42 ms of server time, of which roughly 30 ms is the scan and ranking and the rest is encoding, for 341 KB (97 KB gzipped). That work runs on the event loop, so the server snaps the box outwards to a coarse grid (the web app sends the same grid) and reuses the encoded result for 12 s per box, window and filter: a repeat of the same view costs about 0.1 ms. nginx allows 2 requests per second per address (burst 4) on this endpoint and on the type lists. No ADSB.lol request is involved (a test asserts that the request counter does not move).
 - Trails are compact arrays: the last 15 minutes at full resolution, older points thinned (Douglas-Peucker on position and altitude). 5,000 aircraft with 6 hours of flight each use about 38 MB. A checkpoint to SQLite survives restarts.
@@ -161,12 +162,17 @@ Read this before you rely on the map. The numbers below were measured while buil
 - The public ADSB.lol API answers a query for at most a 250 nautical mile circle, so the server works with 5 degree tiles and fetches **one request per tile**. From the machine this was developed on, **27 to 43 percent of requests were answered with HTTP 429** and the sustainable rate was roughly 0.15 to 0.2 requests per second.
 - Consequence: a **cold start of a large region is slow**. In a real 15 minute run only 67 of the 79 Europe tiles had loaded, and tile data was 4 to 5 minutes old on median. Zoomed in on a city or country the picture is fresh within seconds; zoomed out over a continent it is a mosaic of areas of different age, dead-reckoned in between. The status chip says how old the oldest area is. It does not pretend otherwise.
 - **Coverage is a plan, not a promise.** After the tiles somebody is looking at (always first, refreshed about every 10 s anywhere in the world), spare budget goes to a short list shared by weight: Europe 60 percent (target 5 minutes per tile), US East and West 30 percent (15 minutes), and eleven busy hubs (Dubai, Singapore, Hong Kong, Shanghai, Beijing, Tokyo, Delhi, Mumbai, Sao Paulo, Johannesburg, Sydney) 10 percent (30 minutes): under 200 of the 751 tiles that contain an airport. Everything else is fetched only on demand. Tiles that keep coming back empty (ocean, desert, polar) are looked at 20 to 60 times less often. At about 0.15 requests per second even this is more than one IP can keep fresh: the targets are an order and a rate, not a promise, and `/api/v1/status` reports the real median and oldest age per class.
-- **Old data is dimmed, then hidden.** Aircraft whose area was last refreshed more than 10 minutes ago are drawn as grey ghosts at their last known position, and beyond 15 minutes they disappear (server and client agree on the cap, and the server frees the memory). The flight panel shows both the age of the aircraft's last position and of its area.
-- The server is a polite client: one shared fetcher, a global budget (`UPSTREAM_BUDGET_RPS`, default 0.2), automatic back-off on 429, tiles that are usually empty (ocean, polar) are refreshed far less often, and the background plan is what it keeps warm.
+- **Old data is dimmed, then hidden.** Aircraft whose area was last refreshed more than 10 minutes ago are drawn as grey ghosts at their last known position, and beyond 30 minutes (`GHOST_AGE_S`) they disappear (server and client agree on the cap, and the server frees the memory). The flight panel shows both the age of the aircraft's last position and of its area.
+- The server is a polite client: one shared fetcher, a global budget (`UPSTREAM_BUDGET_RPS`, default 0.15), automatic back-off on 429, tiles that are usually empty (ocean, polar) are refreshed far less often, and the background plan is what it keeps warm.
 - **OpenSky Network is not used.** Its terms require a written licence for any operational use of its REST API in a live service. **airplanes.live is not used** either: its terms allow personal, non-commercial use only and forbid re-publishing the data. adsbdb.com is not used because its route data may not be copied into other databases.
 - The flight track is **our own record** of what the server has seen since it first looked at the aircraft. There is no permitted source for a complete trace from take-off, so a flight first seen mid-air gets a dashed, labelled "estimated path" from its origin airport.
 - Arrival times are estimates (remaining great-circle distance divided by current ground speed). Airport arrivals and departures are inferred from aircraft behaviour (and from a route the server happens to have cached), not from schedules; the server never looks up routes for an airport page.
 - A personal, non-commercial deployment is assumed throughout.
+
+## Known issues
+
+- The live site depends on one phone and one public API. On 6 December 2026 its map was empty for at least 27 minutes while `/api/v1/health` still said `ok`. The cause was on the host (the same request from my laptop took 0.34 s) and I have not confirmed it. Since then a hung request times out instead of freezing the tile thread, `/api/v1/health` returns 503 with the reason and the age of the last successful fetch, and the freshness pill turns red when the feed has stopped, so the site says when it is not working.
+- Cold start of a large region takes minutes (see the limits above). A restart restores the tiles from the last save (every minute and at shutdown), served with their real age.
 
 ## Self-hosting on Termux
 
@@ -215,7 +221,7 @@ web/src/            core (decoder, dead reckoning, poller), map (WebGL layer), p
 web/e2e/            Playwright tests
 web/public/type-photos/   type gallery with manifest and attributions
 deploy/termux/      start script, env example, nginx snippet, boot script
-docs/design.md      the design this was built from, with amendments
+docs/history.md     how v1 turned into this rebuild, and what running it taught me
 ```
 
 ## Licence and attribution

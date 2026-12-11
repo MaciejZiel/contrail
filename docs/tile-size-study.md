@@ -8,7 +8,7 @@ upstream request within the 0.15 req/s budget and the ADSB.lol radius limit?
 One `GET /v2/point/{lat}/{lon}/{radius_nm}` per 5 degree tile (`providers/adsblol.py`), radius = distance from
 the tile centre to the farthest corner x 1.03, capped at 250 nm (`tiles.MAX_RADIUS_NM`). The response is
 filtered to the tile. For the 183 default plan tiles the radius is 163 to 219 nm. ADSB.lol returned 774 aircraft
-for a 250 nm circle over central Europe (docs/design.md), so there is no practical result cap below that.
+for a 250 nm circle over central Europe (measured during the rebuild, see history.md), so there is no practical result cap below that.
 
 ## Geometry (run `python server/scripts/tile_geometry.py`)
 
