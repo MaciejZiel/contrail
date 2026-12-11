@@ -41,10 +41,17 @@ MAX_BODY_BYTES = 8 * 1024 * 1024
 
 
 class UpstreamClient:
-    def __init__(self, user_agent: str, timeout_s: float = 15.0, workers: int = 1) -> None:
+    def __init__(
+        self, user_agent: str, timeout_s: float = 15.0, workers: int = 1, total_timeout_s: float = 25.0
+    ) -> None:
         self.user_agent = user_agent
-        self.timeout_s = timeout_s
-        self._pool = ThreadPoolExecutor(max_workers=workers, thread_name_prefix="upstream")
+        self.timeout_s = timeout_s  # per socket operation (urllib); does not cover DNS
+        self.total_timeout_s = total_timeout_s  # whole request, DNS included
+        self._workers = workers
+        self._pool = self._new_pool()
+
+    def _new_pool(self) -> ThreadPoolExecutor:
+        return ThreadPoolExecutor(max_workers=self._workers, thread_name_prefix="upstream")
 
     def _request(
         self, method: str, url: str, body: bytes | None, headers: dict[str, str]
@@ -88,7 +95,18 @@ class UpstreamClient:
 
     async def _json(self, method: str, url: str, body: bytes | None, headers: dict[str, str]) -> Any:
         loop = asyncio.get_running_loop()
-        status, raw = await loop.run_in_executor(self._pool, self._request, method, url, body, headers)
+        pool = self._pool
+        try:
+            status, raw = await asyncio.wait_for(
+                loop.run_in_executor(pool, self._request, method, url, body, headers), self.total_timeout_s
+            )
+        except TimeoutError:
+            # The worker thread cannot be interrupted (urllib has no limit on DNS, and a slow drip of bytes
+            # resets its socket timeout). Leave it to finish on its own and give new requests fresh threads.
+            if self._pool is pool:
+                self._pool = self._new_pool()
+                pool.shutdown(wait=False)
+            raise UpstreamError(f"request timed out after {self.total_timeout_s:g} s: {url}") from None
         if not raw.strip():
             raise EmptyBody(f"empty body (HTTP {status}) from {url}", status)
         try:

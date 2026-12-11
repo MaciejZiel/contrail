@@ -31,6 +31,7 @@ from .upstream import TokenBucket, UpstreamError
 
 log = logging.getLogger("flightmap.tiles")
 MAX_INFLIGHT = 4
+FETCH_TIMEOUT_S = 30.0
 MIN_RPS = 0.1
 DEFAULT_MAX_AGE_S = 900.0
 # Share of the budget that zoomed-in ("focus") tiles may use while wide views also want tiles.
@@ -102,7 +103,8 @@ class TileState:
 class ProviderStatus:
     ok: bool = True
     last_error: str = ""
-    last_success_at: float = 0.0
+    last_success_at: float = 0.0  # wall clock; 0 until the first successful fetch
+    last_error_at: float = 0.0  # wall clock
     requests: int = 0
     errors: int = 0
 
@@ -118,6 +120,8 @@ class TileCache:
     # How long tile data is still served, with its age, so the client can show an old aircraft as a faded
     # "ghost" instead of dropping it at max_age_s. 0 means: the same as max_age_s (no ghosts).
     ghost_age_s: float = 0.0
+    # Upper limit for one tile fetch, whatever the provider does inside it.
+    fetch_timeout_s: float = FETCH_TIMEOUT_S
     prefetch_plan: dict[Tile, PrefetchSpec] = field(default_factory=lambda: dict[Tile, PrefetchSpec]())
     prefetch_idle_s: float = 900.0
     prefetch_always: bool = False
@@ -505,32 +509,27 @@ class TileCache:
         st.last_attempt = self._now()
         self.status.requests += 1
         try:
-            aircraft = await self.provider.fetch_tile(tile)
+            # A total limit: a request that never returns (a DNS lookup that hangs, a server that drips its
+            # answer) would otherwise hold its slot for ever, and after MAX_INFLIGHT of them nothing is fetched.
+            aircraft = await asyncio.wait_for(self.provider.fetch_tile(tile), self.fetch_timeout_s)
         except UpstreamError as exc:
-            self.status.errors += 1
-            self.status.ok = False
-            self.status.last_error = str(exc)
-            st.failures += 1
-            if exc.status in (429, 503):
+            limited = exc.status in (429, 503)
+            self._failed(st, str(exc), limited)
+            if limited:
                 # Refused, not broken: leave this tile alone for a (jittered) while and slow everything down
-                self._record("limited")
                 cooldown = min(
                     LIMITED_TILE_COOLDOWN_CAP_S, LIMITED_TILE_COOLDOWN_S * 2 ** min(st.failures - 1, 3)
                 )
                 st.next_attempt = self._now() + cooldown * self._jitter()
                 self._on_rate_limited(exc.retry_after)
-            else:
-                self._record("error")
-                st.next_attempt = self._now() + min(60.0, 2.0**st.failures)
             log.warning("tile %s fetch failed: %s", tile, exc)
             return
+        except TimeoutError:
+            self._failed(st, f"tile fetch timed out after {self.fetch_timeout_s:g} s", False)
+            log.warning("tile %s fetch timed out after %g s", tile, self.fetch_timeout_s)
+            return
         except Exception:
-            self.status.errors += 1
-            self.status.ok = False
-            self.status.last_error = "internal provider error"
-            self._record("error")
-            st.failures += 1
-            st.next_attempt = self._now() + min(60.0, 2.0**st.failures)
+            self._failed(st, "internal provider error", False)
             log.exception("tile %s provider crashed", tile)
             return
         st.failures = 0
@@ -561,6 +560,16 @@ class TileCache:
                 listener(tile, aircraft, now_wall)
             except Exception:
                 log.exception("tile listener failed")
+
+    def _failed(self, st: TileState, message: str, limited: bool) -> None:
+        self.status.errors += 1
+        self.status.ok = False
+        self.status.last_error = message
+        self.status.last_error_at = self._wall()
+        st.failures += 1
+        self._record("limited" if limited else "error")
+        if not limited:
+            st.next_attempt = self._now() + min(60.0, 2.0**st.failures)
 
     def _recover_rate(self, now: float) -> None:
         """Additive increase back towards the configured budget, paced by time.
