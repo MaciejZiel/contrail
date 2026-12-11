@@ -31,7 +31,9 @@ from .upstream import TokenBucket, UpstreamError
 
 log = logging.getLogger("flightmap.tiles")
 MAX_INFLIGHT = 4
-FETCH_TIMEOUT_S = 30.0
+# Last-resort limit for one tile fetch, whatever the provider does. The HTTP client already limits each request
+# to 25 s once it runs; this also covers waiting for its single worker behind up to MAX_INFLIGHT - 1 others.
+FETCH_TIMEOUT_S = 120.0
 MIN_RPS = 0.1
 DEFAULT_MAX_AGE_S = 900.0
 # Share of the budget that zoomed-in ("focus") tiles may use while wide views also want tiles.
