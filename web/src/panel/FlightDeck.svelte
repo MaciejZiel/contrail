@@ -3,7 +3,7 @@
   import type { Loaded, RouteInfo } from "../core/api";
   import { serverNow } from "../core/clock";
   import { fmtAltFull, fmtSpeed, fmtSquawk, fmtTrack, fmtVrate, squawkMeaning } from "../core/format";
-  import { angleDiff } from "../core/geo";
+  import { angleDiff, xToLon, yToLat } from "../core/geo";
   import { initialBearing, type Eta } from "../core/geodesy";
   import type { AircraftStore } from "../core/store";
   import CloseIcon from "../ui/CloseIcon.svelte";
@@ -100,9 +100,7 @@
     vs = vs === null || snap ? tVs : approach(vs, tVs, dt, 0.5);
     if (route.state === "ok" && route.value.plausible) {
       const pos = plane.positionAt(now);
-      const lat = (180 / Math.PI) * Math.atan(Math.sinh(Math.PI - 2 * Math.PI * pos.y));
-      const lon = pos.x * 360 - 180;
-      bearing = initialBearing(lat, lon, route.value.destination.lat, route.value.destination.lon);
+      bearing = initialBearing(yToLat(pos.y), xToLon(pos.x), route.value.destination.lat, route.value.destination.lon);
     } else {
       bearing = null;
     }
