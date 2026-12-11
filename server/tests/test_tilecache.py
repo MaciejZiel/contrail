@@ -244,3 +244,17 @@ class BudgetFloodTest(unittest.IsolatedAsyncioTestCase):
             await run_for(cache, clock, 5.0)
         self.assertGreater(p.calls.count(busy), 3 * p.calls.count(quiet))
         self.assertGreaterEqual(p.calls.count(quiet), 300 // 40)  # still looked at within max_age
+
+
+class SharedFetchTest(unittest.IsolatedAsyncioTestCase):
+    async def test_a_viewer_that_stops_waiting_does_not_cancel_the_shared_fetch(self) -> None:
+        p = FakeProvider()
+        p.gate = asyncio.Event()  # the provider answers only when the test says so: no timing involved
+        cache = TileCache(provider=p, budget_rps=50.0, ttl_s=30.0)
+        await cache.request([(3, 3)], cold_deadline_s=0.05)  # gives up while the provider is still busy
+        self.assertEqual(cache.entries([(3, 3)]), [])
+        p.gate.set()
+        await cache.settle()
+        self.assertEqual(len(cache.entries([(3, 3)])), 1)  # the fetch finished anyway
+        self.assertEqual(p.calls.count((3, 3)), 1)  # and was not repeated
+        self.assertEqual(cache.status.requests, 1)
