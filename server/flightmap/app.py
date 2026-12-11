@@ -730,6 +730,16 @@ class Api:
         return JSONResponse(body, status_code=503 if problem else 200, headers={"Cache-Control": "no-store"})
 
 
+async def save_tile_snapshot(cache: TileCache, path: str) -> None:
+    """Save the tile cache without blocking the loop: rows are collected here, on the loop, and only
+    encoding and writing happen in a thread. A failure is logged; the next save tries again."""
+    rows = cache.snapshot_rows()
+    try:
+        await asyncio.to_thread(TileCache.write_snapshot, path, rows)
+    except Exception:
+        log.exception("could not save the tile snapshot")
+
+
 def build_provider(
     settings: Settings, tiles: UpstreamClient | None, lookups: UpstreamClient | None
 ) -> TileProvider:
@@ -793,10 +803,7 @@ def create_app(settings: Settings | None = None, provider: TileProvider | None =
     async def snapshot_loop() -> None:
         while True:
             await asyncio.sleep(SNAPSHOT_EVERY_S)
-            try:
-                await asyncio.to_thread(cache.save_snapshot, snapshot_path or "")
-            except OSError:
-                log.warning("could not save the tile snapshot", exc_info=True)
+            await save_tile_snapshot(cache, snapshot_path or "")
 
     @asynccontextmanager
     async def lifespan(_app: Starlette) -> AsyncGenerator[None]:

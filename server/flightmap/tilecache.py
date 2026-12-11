@@ -599,20 +599,31 @@ class TileCache:
             self._bucket.rate = min(self.budget_rps, self._bucket.rate + step)
             self._last_rate_change = now
 
-    def save_snapshot(self, path: str) -> int:
-        """Write the tiles that are still worth showing to ``path`` (gzip JSON, replaced atomically), so a restart
-        does not begin with an empty map. Returns the number of tiles written."""
+    def snapshot_rows(self) -> list[tuple[int, int, float, bytes]]:
+        """The tiles still worth showing, as (x, y, fetched_at, payload). Call it on the event loop: it reads
+        the live tile states, which the loop keeps changing."""
         wall = self._wall()
-        rows = [
-            {"x": t[0], "y": t[1], "t": e.fetched_at, "p": base64.b64encode(e.payload).decode("ascii")}
+        return [
+            (t[0], t[1], e.fetched_at, e.payload)
             for t, st in self._states.items()
             if (e := st.entry) is not None and wall - e.fetched_at <= self._ghost
         ]
+
+    @staticmethod
+    def write_snapshot(path: str, rows: list[tuple[int, int, float, bytes]]) -> int:
+        """Write rows from ``snapshot_rows`` to ``path`` (gzip JSON, replaced atomically). Touches no cache
+        state, so it can run in a thread. Returns the number of tiles written."""
+        data = [{"x": x, "y": y, "t": t, "p": base64.b64encode(p).decode("ascii")} for x, y, t, p in rows]
         tmp = f"{path}.tmp"
         with gzip.open(tmp, "wt", encoding="utf-8", compresslevel=3) as f:
-            json.dump({"v": 1, "tiles": rows}, f, separators=(",", ":"))
+            json.dump({"v": 1, "tiles": data}, f, separators=(",", ":"))
         os.replace(tmp, path)
         return len(rows)
+
+    def save_snapshot(self, path: str) -> int:
+        """Save the tiles to ``path`` so a restart does not begin with an empty map (both steps on the caller's
+        thread; see ``save_tile_snapshot`` in app.py for the background save)."""
+        return self.write_snapshot(path, self.snapshot_rows())
 
     def load_snapshot(self, path: str) -> list[tuple[Tile, list[Aircraft], float]]:
         """Restore tiles saved by ``save_snapshot`` that are not older than the ghost age. They are served with
