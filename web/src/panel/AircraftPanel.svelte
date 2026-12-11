@@ -1,4 +1,5 @@
 <script lang="ts">
+  import CloseIcon from "../ui/CloseIcon.svelte";
   import { onMount } from "svelte";
   import { fetchAircraft, fetchRoute, fetchTrail, type AircraftInfo, type Loaded, type RouteInfo, type Trail } from "../core/api";
   import { serverNow } from "../core/clock";
@@ -179,7 +180,7 @@
         {#if data?.airline}{data.airline.name}{:else if data?.type_name}{data.type_name}{:else}&nbsp;{/if}
       </p>
     </div>
-    <button class="close" onclick={onClose} aria-label="Close aircraft details">×</button>
+    <button class="close" onclick={onClose} aria-label="Close aircraft details"><CloseIcon /></button>
   </header>
 
   {#if emergency}
@@ -244,33 +245,19 @@
     overscroll-behavior: contain;
     background: var(--surface);
     border-radius: var(--radius);
-    box-shadow: var(--shadow); /* taste-skill-ignore: the desktop panel floats over the map */
+    box-shadow: var(--shadow);
   }
   .panel > :global(*) {
     flex: none;
   }
   /* The parts come in one after the other: opacity and a short rise, transform only. */
   .panel > :global(*) {
-    animation: rise 380ms cubic-bezier(0.2, 0.8, 0.2, 1) both;
-    animation-delay: calc(var(--i, 0) * 60ms);
+    animation: rise var(--rise) var(--ease-out) both;
+    animation-delay: calc(var(--i, 0) * 20ms);
   }
   .panel > :nth-child(1) { --i: 0; }
   .panel > :nth-child(2) { --i: 1; }
-  .panel > :nth-child(3) { --i: 2; }
-  .panel > :nth-child(4) { --i: 3; }
-  .panel > :nth-child(5) { --i: 4; }
-  .panel > :nth-child(6) { --i: 5; }
-  .panel > :nth-child(n + 7) { --i: 6; }
-  @keyframes rise {
-    from {
-      opacity: 0;
-      transform: translateY(12px);
-    }
-    to {
-      opacity: 1;
-      transform: none;
-    }
-  }
+  .panel > :nth-child(n + 3) { --i: 2; }
   @media (prefers-reduced-motion: reduce) {
     .panel > :global(*) {
       animation: none;
@@ -340,8 +327,8 @@
     border: 0;
     border-radius: var(--radius);
     background: none;
-    font-size: 24px;
-    line-height: 1;
+    display: grid;
+    place-items: center;
     color: var(--text-dim);
     cursor: pointer;
     transition: background-color 120ms, color 120ms;
@@ -451,9 +438,7 @@
     gap: 10px;
     padding: 2px 16px 16px;
     background: none;
-    box-shadow: none; /* taste-skill-ignore: reset */
+    box-shadow: none;
   }
-  :global(.sheet) h2 {
-    font-size: 24px;
-  }
+
 </style>

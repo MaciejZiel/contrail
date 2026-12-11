@@ -64,7 +64,7 @@ function airportIcon(theme: Theme): ImageData {
   return g.getImageData(0, 0, n, n);
 }
 
-/** Large and medium airports as badges, with code labels when the basemap provides fonts. */
+/** Large airports from zoom 6 and medium ones from zoom 8 as badges, with code labels when the basemap provides fonts. */
 export class AirportLayer {
   constructor(
     private map: MapLibreMap,
@@ -100,13 +100,15 @@ export class AirportLayer {
         layout: {
           "icon-image": "airport-icon",
           "icon-size": ["interpolate", ["linear"], ["zoom"], minzoom, size[0], 12, size[1]],
+          // always drawn, but the basemap labels make room: no diamond sits on a city name
           "icon-allow-overlap": true,
-          "icon-ignore-placement": true,
+          "icon-ignore-placement": false,
         },
         paint: { "icon-opacity": kind === "L" ? 1 : 0.85 },
       });
-    badge("airports-large", "L", 3, [0.85, 1.3]);
-    badge("airports-medium", "M", 6, [0.72, 1.05]);
+    // only from regional zoom: on a continent the badges would crowd out the map and the traffic
+    badge("airports-large", "L", 6, [0.85, 1.3]);
+    badge("airports-medium", "M", 8, [0.72, 1.05]);
     map.addLayer({
       id: "airport-selected",
       type: "circle",
@@ -132,8 +134,8 @@ export class AirportLayer {
           },
           paint: { "text-color": COLORS[paletteTheme()].label, "text-halo-color": COLORS[paletteTheme()].halo, "text-halo-width": 1.5 },
         });
-      label("airports-large-label", "L", 5.5);
-      label("airports-medium-label", "M", 8);
+      label("airports-large-label", "L", 7);
+      label("airports-medium-label", "M", 9);
     }
     map.on("mouseenter", "airports-large", this.hover(true));
     map.on("mouseleave", "airports-large", this.hover(false));

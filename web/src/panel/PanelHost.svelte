@@ -149,7 +149,7 @@
     padding-bottom: env(safe-area-inset-bottom);
     background: var(--surface);
     border-radius: 8px 8px 0 0;
-    box-shadow: var(--sheet-shadow); /* taste-skill-ignore: the phone sheet floats over the map */
+    box-shadow: var(--sheet-shadow);
     transition: height 0.22s cubic-bezier(0.2, 0.8, 0.2, 1);
     overflow: hidden;
   }
@@ -179,7 +179,7 @@
     flex: 1;
     min-width: 0;
     border-radius: 0;
-    box-shadow: none; /* taste-skill-ignore: reset */
+    box-shadow: none;
     background: none;
     overflow-y: hidden;
   }

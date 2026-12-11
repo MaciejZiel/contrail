@@ -68,7 +68,7 @@
     overflow: auto;
     background: var(--surface);
     border-radius: var(--radius);
-    box-shadow: var(--shadow); /* taste-skill-ignore: floating list */
+    box-shadow: var(--shadow);
     padding: 8px;
   }
   .viewlist:focus-within {
