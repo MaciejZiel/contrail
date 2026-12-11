@@ -1,6 +1,6 @@
 import { decodeSnapshot, type Snapshot } from "./codec";
 import { syncServerTime } from "./clock";
-import { limits } from "./staleness";
+import { limits, type SourceState } from "./staleness";
 import { rectKey, rectQuery, type TileRect } from "./tiles";
 
 /** live: refreshed within 90 s; aging: normal for areas that refresh in turn; old: beyond the dim threshold; offline: the feed itself is failing. */
@@ -17,6 +17,8 @@ export interface FeedStatus {
   tiles: number;
   pending: number;
   error: string;
+  /** The server's own source, from /status; null while unknown. */
+  source: SourceState | null;
 }
 
 export const INITIAL_STATUS: FeedStatus = {
@@ -28,6 +30,7 @@ export const INITIAL_STATUS: FeedStatus = {
   tiles: 0,
   pending: 0,
   error: "",
+  source: null,
 };
 
 export interface PollerOptions {
@@ -69,6 +72,7 @@ export function summarize(snapshot: Snapshot, pending: number): FeedStatus {
     tiles: ages.length,
     pending,
     error: "",
+    source: null,
   };
 }
 
@@ -78,6 +82,7 @@ export class Poller {
   private abort: AbortController | undefined;
   private lastEtag = new Map<string, string>();
   private lastStatus: FeedStatus = INITIAL_STATUS;
+  private source: SourceState | null = null;
   private stopped = true;
   private fetchImpl: typeof fetch;
 
@@ -155,12 +160,18 @@ export class Poller {
     this.schedule(next);
   }
 
+  /** New state of the server's source (polled from /status): kept with every status from now on. */
+  setSource(source: SourceState | null): void {
+    this.source = source;
+    this.publish(this.lastStatus);
+  }
+
   private fail(message: string): void {
     this.publish({ ...this.lastStatus, state: "offline", error: message });
   }
 
   private publish(s: FeedStatus): void {
-    this.lastStatus = s;
-    this.opts.onStatus(s);
+    this.lastStatus = { ...s, source: this.source };
+    this.opts.onStatus(this.lastStatus);
   }
 }

@@ -30,4 +30,23 @@ describe("freshness pill", () => {
   it("shows median and oldest age in the tooltip", () => {
     expect(detail(st({ medianAgeS: 540, oldestAgeS: 600, newestAgeS: 30 }))).toMatch(/Median data age 9 min, oldest area 10 min/);
   });
+
+  it("turns red when the server's source has stopped, with the age of its last success", () => {
+    const s = st({ state: "old", medianAgeS: 1600, oldestAgeS: 1700, source: { lastSuccessAgeS: 1626, maxAgeS: 900 } });
+    expect(tone(s)).toBe("bad");
+    expect(label(s, 318)).toBe("No new data for 27 min · 318 aircraft");
+    expect(detail(s)).toMatch(/last successful fetch from the ADS-B source was 27 min ago/);
+  });
+  it("tells a dead source apart from a slow first load", () => {
+    const slow = st({ state: "slow", tiles: 0, source: { lastSuccessAgeS: 12, maxAgeS: 900 } });
+    expect(tone(slow)).toBe("warn");
+    expect(label(slow, 0)).toBe("Still waiting for traffic data");
+    const dead = st({ state: "slow", tiles: 0, source: { lastSuccessAgeS: 4000, maxAgeS: 900 } });
+    expect(tone(dead)).toBe("bad");
+    expect(label(dead, 0)).toBe("No new data for 67 min");
+  });
+  it("stays calm while the source is behind by less than the max age", () => {
+    const s = st({ medianAgeS: 20, oldestAgeS: 80, source: { lastSuccessAgeS: 300, maxAgeS: 900 } });
+    expect(tone(s)).toBe("ok");
+  });
 });

@@ -31,4 +31,8 @@ describe("feed freshness", () => {
   it("reports loading when no tile has data yet", () => {
     expect(summarize({ serverNowMs: 1, tiles: [] }, 4).state).toBe("loading");
   });
+
+  it("starts without knowing the source state", () => {
+    expect(summarize({ serverNowMs: 1, tiles: [] }, 0).source).toBeNull();
+  });
 });

@@ -29,6 +29,13 @@ describe("staleness", () => {
       expect(staleOpacity(1800)).toBe(0);
     });
 
+    it("returns the age of the server's last successful fetch", async () => {
+      serve({ max_age_s: 900, ghost_age_s: 1800, last_success_age_s: 42.5 });
+      expect(await loadLimits("./")).toEqual({ lastSuccessAgeS: 42.5, maxAgeS: 900 });
+      serve({ max_age_s: 900, last_success_age_s: null });
+      expect(await loadLimits("./")).toEqual({ lastSuccessAgeS: null, maxAgeS: 900 });
+    });
+
     it("hides at max_age_s for an older server without a ghost window", async () => {
       serve({ max_age_s: 900 });
       await loadLimits("./");
