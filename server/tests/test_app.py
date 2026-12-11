@@ -183,6 +183,18 @@ class HealthTest(AppBase):
         self.assertEqual(r.status, 200)
 
 
+class SnapshotCacheBoundTest(AppBase):
+    async def test_cached_responses_stay_under_the_byte_limit(self) -> None:
+        api = self.app.state.api
+        first = await asgi_get(self.app, f"/api/v1/aircraft?{RECT}")
+        api.snapshot_cache_bytes = 3 * len(first.body)
+        for x in range(30, 40):
+            r = await asgi_get(self.app, f"/api/v1/aircraft?x0={x}&y0=27&x1={x + 2}&y1=29")
+            self.assertEqual(r.status, 200)
+            self.assertLessEqual(api.cached_snapshot_bytes, api.snapshot_cache_bytes)
+        self.assertGreater(api.cached_snapshot_bytes, 0)
+
+
 class BasePathTest(unittest.IsolatedAsyncioTestCase):
     async def test_mounted_under_base_path(self) -> None:
         app = create_app(Settings(demo_mode=True, base_path="/flights", gzip=False))

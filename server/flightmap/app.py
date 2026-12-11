@@ -54,6 +54,8 @@ log = logging.getLogger("flightmap")
 
 WIDE_REQUEST_TILES = 12  # above this many tiles only traffic tiles are fetched
 SNAPSHOT_CACHE_SIZE = 128
+# A full-density world response is about half a megabyte: the encoded responses are also limited by size.
+SNAPSHOT_CACHE_BYTES = 16 * 1024 * 1024
 SNAPSHOT_EVERY_S = 60.0  # how often the tile cache is written to disk
 CACHE_CONTROL = "public, max-age=2, stale-while-revalidate=5"
 # Lookups of aircraft outside every cached tile may use this share of the upstream budget.
@@ -81,6 +83,7 @@ class _Snapshot:
     blocks: list[_Block]
     present: frozenset[int]
     encoded: tuple[int, bytes]
+    size: int = 0  # bytes held: the encoded body plus the block payloads it keeps alive
 
 
 class LookupsExhausted(Exception):
@@ -249,6 +252,8 @@ class Api:
         self.trails = trails
         self.traffic = load_traffic_tiles()
         self._snapshots: OrderedDict[str, _Snapshot] = OrderedDict()
+        self.snapshot_cache_bytes = SNAPSHOT_CACHE_BYTES
+        self.cached_snapshot_bytes = 0
         self._trail_results: OrderedDict[tuple[object, ...], tuple[float, bytes]] = OrderedDict()
         self._route_lookup = route_lookup
         self._weather = weather
@@ -320,10 +325,10 @@ class Api:
         snap = self._snapshots.get(digest)
         if snap is None:
             blocks, present = self._blocks(entries, level, flt)
-            snap = _Snapshot(blocks, present, encode_tiles(blocks))
-            self._snapshots[digest] = snap
-            while len(self._snapshots) > SNAPSHOT_CACHE_SIZE:
-                self._snapshots.popitem(last=False)
+            encoded = encode_tiles(blocks)
+            size = len(encoded[1]) + sum(len(b[5]) for b in blocks)
+            snap = _Snapshot(blocks, present, encoded, size)
+            self._remember(digest, snap)
         else:
             self._snapshots.move_to_end(digest)
         cached = snap.encoded
@@ -331,6 +336,19 @@ class Api:
             cached = self._with_kept(snap, entries, keep) or cached
         body = encode_header(cached[0], int(time.time() * 1000)) + cached[1]
         return Response(body, media_type="application/octet-stream", headers=headers)
+
+    def _remember(self, digest: str, snap: _Snapshot) -> None:
+        """Cache an encoded response; the least recently used go first, by count and by bytes. A response
+        larger than the whole limit is served but not kept."""
+        if snap.size > self.snapshot_cache_bytes:
+            return
+        self._snapshots[digest] = snap
+        self.cached_snapshot_bytes += snap.size
+        while (
+            len(self._snapshots) > SNAPSHOT_CACHE_SIZE
+            or self.cached_snapshot_bytes > self.snapshot_cache_bytes
+        ):
+            self.cached_snapshot_bytes -= self._snapshots.popitem(last=False)[1].size
 
     def _with_kept(self, snap: _Snapshot, entries: list[TileEntry], keep: int) -> tuple[int, bytes] | None:
         """Add the selected aircraft to its tile block of a cached, thinned snapshot (O(one block))."""
