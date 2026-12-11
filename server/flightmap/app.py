@@ -66,6 +66,9 @@ LOOKUP_RPS = 0.05  # single-aircraft ADSB.lol lookups, on their own thread and b
 WEATHER_RPS = 1.5  # NOAA allows 100 requests per minute
 ROUTE_RPS = 2.0
 LOOKUP_RETRY_AFTER_S = 20
+# /health fails when no tile fetch has succeeded for this long (also counted from the start, so a server
+# that never reached the source fails too, but only after this grace period)
+HEALTH_STALE_S = 600.0
 MIN_EXACT_LOOKUP_CHARS = 4
 
 
@@ -258,6 +261,7 @@ class Api:
         # Any client can name any ICAO24, so lookups get their own small allowance, separate from the
         # tile budget: random addresses must not be able to starve the tiles everybody watches.
         self._lookups = TokenBucket(LOOKUP_RPS, burst=3.0)
+        self.started_at = time.time()
 
     def select_tiles(self, x0: int, y0: int, x1: int, y1: int) -> list[Tile]:
         tiles = tiles_in_rect(x0, y0, x1, y1)
@@ -669,6 +673,7 @@ class Api:
             "current_rps",
             "budget_rps",
             "last_error",
+            "last_error_age_s",
             "prefetch_active",
             "coverage",
             "upstream_10min",
@@ -698,8 +703,31 @@ class Api:
             return JSONResponse({"error": "not found"}, status_code=404)
         return JSONResponse(self._status_data(), headers={"Cache-Control": "no-store"})
 
+    def _health_problem(self, success_age: float | None, newest_age: float | None) -> str | None:
+        if self.settings.demo_mode:
+            return None  # demo traffic is generated in process, there is no source to lose
+        if time.time() - self.started_at <= HEALTH_STALE_S and success_age is None:
+            return None  # starting up: give the first fetches time
+        if success_age is None:
+            return "no_upstream_success"
+        if success_age > HEALTH_STALE_S:
+            return "upstream_stale"
+        if newest_age is None or newest_age > self.settings.max_tile_age_s:
+            return "no_fresh_tiles"
+        return None
+
     async def health(self, _request: Request) -> Response:
-        return JSONResponse({"ok": True}, headers={"Cache-Control": "no-store"})
+        """200 while the map has current data, 503 with the reason and the ages when it does not."""
+        success_age, newest_age = self.cache.freshness()
+        problem = self._health_problem(success_age, newest_age)
+        body: dict[str, object] = {
+            "ok": problem is None,
+            "last_success_age_s": success_age,
+            "newest_tile_age_s": newest_age,
+        }
+        if problem:
+            body["reason"] = problem
+        return JSONResponse(body, status_code=503 if problem else 200, headers={"Cache-Control": "no-store"})
 
 
 def build_provider(

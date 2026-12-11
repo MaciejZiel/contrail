@@ -281,6 +281,13 @@ class TileCache:
             }
         return out
 
+    def freshness(self) -> tuple[float | None, float | None]:
+        """Seconds since the last successful fetch and age of the newest tile held (None: never / none)."""
+        wall = self._wall()
+        last = self.status.last_success_at
+        newest = min((wall - s.entry.fetched_at for s in self._states.values() if s.entry), default=None)
+        return (round(wall - last, 1) if last else None), (None if newest is None else round(newest, 1))
+
     def snapshot_status(self) -> dict[str, object]:
         now = self._now()
         wall = self._wall()
@@ -290,6 +297,10 @@ class TileCache:
             "provider": self.provider.name,
             "ok": self.status.ok,
             "last_error": re.sub(r"https?://\S+", "<upstream>", self.status.last_error)[:120],
+            "last_error_age_s": round(wall - self.status.last_error_at, 1)
+            if self.status.last_error_at
+            else None,
+            "last_success_age_s": self.freshness()[0],
             "requests": self.status.requests,
             "errors": self.status.errors,
             "tiles_cached": len(ages),
