@@ -51,6 +51,19 @@ class SnapshotTest(unittest.IsolatedAsyncioTestCase):
             clock.advance(3600.0)
             self.assertEqual(_cache(clock).load_snapshot(path), [])
 
+    async def test_restored_tiles_survive_the_first_scheduling_pass(self) -> None:
+        clock = FakeClock()
+        first = _cache(clock)
+        await first.request([(7, 8)])
+        with tempfile.TemporaryDirectory() as d:
+            path = os.path.join(d, "tiles.json.gz")
+            first.save_snapshot(path)
+            clock.advance(30.0)
+            second = _cache(clock)
+            second.load_snapshot(path)
+        await second.tick()  # eviction runs on every tick
+        self.assertEqual(len(second.entries([(7, 8)])), 1)
+
     async def test_missing_or_damaged_files_are_ignored(self) -> None:
         clock = FakeClock()
         with tempfile.TemporaryDirectory() as d:

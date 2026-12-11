@@ -677,11 +677,14 @@ class TileCache:
                     listener(tile)
 
     def _evict(self, now: float) -> None:
+        """Forget tiles nobody asked for in ``evict_after_s``, once their data has expired. A tile that still
+        holds servable data (for instance one restored from disk, which nobody has asked for yet) stays."""
         self._expire_old_entries()
         for tile in [
             t
             for t, s in self._states.items()
             if now - s.last_demand > self.evict_after_s
+            and s.entry is None
             and t not in self._inflight
             and t not in self._prefetch_set
         ]:
