@@ -23,20 +23,24 @@
   --radius: 4px;
   --radius-sm: 3px;
   /* elevation only for layers that truly float (menus, search results) */
-  --shadow: 0 14px 36px rgba(0, 0, 0, 0.5); /* taste-skill-ignore: shadow tokens for floating overlays */
+  --shadow: 0 14px 36px rgba(0, 0, 0, 0.5);
   --font: "Inter Variable", system-ui, -apple-system, "Segoe UI", Roboto, "Helvetica Neue", Arial, sans-serif;
   --mono: var(--font);
-  /* type: one large size, one body size, one small size */
-  --fs-xl: 30px;
+  /* type roles: display (callsign, airport code), title, body, meta, and map micro-labels */
+  --fs-xl: 26px;
   --fs-l: 18px;
-  --fs-m: 15px;
+  --fs-m: 16px;
   --fs-s: 13px;
+  --fs-xs: 12px;
+  /* motion: one short entrance for panels and cards, a strong ease-out */
+  --ease-out: cubic-bezier(0.23, 1, 0.32, 1);
+  --rise: 160ms;
   --gutter: max(12px, env(safe-area-inset-left));
   --attrib-bg: rgba(13, 15, 18, 0.82);
   --ctrl-icon-filter: invert(1) opacity(0.9);
   --spark-1: #7cbeee;
   --spark-2: #c9d1dc;
-  --sheet-shadow: 0 -12px 36px rgba(0, 0, 0, 0.5); /* taste-skill-ignore: shadow token for the phone sheet */
+  --sheet-shadow: 0 -12px 36px rgba(0, 0, 0, 0.5);
 }
 
 /* the light palette: same roles, same single accent */
@@ -57,12 +61,12 @@
   --good: #1f9d55;
   --warn: #c07f06;
   --bad: #d23f3f;
-  --shadow: 0 14px 36px rgba(26, 29, 34, 0.18); /* taste-skill-ignore: shadow tokens for floating overlays */
+  --shadow: 0 14px 36px rgba(26, 29, 34, 0.18);
   --attrib-bg: rgba(255, 255, 255, 0.85);
   --ctrl-icon-filter: opacity(0.85);
   --spark-1: #2a64c4;
   --spark-2: #4b535f;
-  --sheet-shadow: 0 -12px 36px rgba(26, 29, 34, 0.16); /* taste-skill-ignore: the phone sheet floats over the map */
+  --sheet-shadow: 0 -12px 36px rgba(26, 29, 34, 0.16);
 }
 
 .num {
@@ -110,7 +114,7 @@ button {
 .maplibregl-ctrl-group {
   background: var(--surface) !important;
   border: 0 !important;
-  box-shadow: none !important; /* taste-skill-ignore: reset */
+  box-shadow: none !important;
   border-radius: var(--radius) !important;
   overflow: hidden;
   display: flex;
@@ -134,7 +138,7 @@ button {
 .maplibregl-ctrl-attrib {
   background: var(--attrib-bg) !important;
   color: var(--text-dim) !important;
-  font-size: 11px;
+  font-size: var(--fs-xs);
 }
 .maplibregl-ctrl-attrib a {
   color: var(--text) !important;
@@ -154,11 +158,19 @@ button {
   }
 }
 
+/* panels and cards come in with a short rise; children stagger by at most two steps of 20 ms */
+@keyframes rise {
+  from {
+    opacity: 0;
+    transform: translateY(6px);
+  }
+}
+
 /* origin and destination pins on the map */
 .route-pin {
   padding: 4px 8px;
   border-radius: var(--radius-sm);
-  font: 700 12px/1 var(--font);
+  font: 700 var(--fs-xs)/1 var(--font);
   font-variant-numeric: tabular-nums;
   color: var(--accent-ink);
   background: var(--accent);
@@ -171,7 +183,7 @@ button {
 .route-est-label {
   padding: 2px 6px;
   border-radius: var(--radius-sm);
-  font: 500 11px/1.2 var(--font);
+  font: 500 var(--fs-xs)/1.2 var(--font);
   color: var(--text);
   background: var(--surface);
   pointer-events: none;

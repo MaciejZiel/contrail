@@ -4,10 +4,6 @@ __pycache__/
 *.pyc
 .idea/
 
-frontend/node_modules/
-frontend/dist/
-frontend/test-results/
-frontend/playwright-report/
 temp/
 
 server/node_modules/

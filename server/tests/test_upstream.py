@@ -3,6 +3,7 @@ import unittest
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from typing import Any
 
+from flightmap import upstream
 from flightmap.upstream import TokenBucket, UpstreamClient, UpstreamError
 
 
@@ -78,3 +79,32 @@ class TokenBucketTest(unittest.TestCase):
         self.assertTrue(b.try_take())
         self.assertFalse(b.try_take())
         self.assertGreater(b.wait_time(), 0.0)
+
+
+class BodyCapTest(unittest.IsolatedAsyncioTestCase):
+    async def test_oversized_upstream_bodies_are_refused(self) -> None:
+        class H(BaseHTTPRequestHandler):
+            def do_GET(self) -> None:
+                body = b"[" + b"1," * 600 + b"1]"
+                self.send_response(200)
+                self.send_header("Content-Length", str(len(body)))
+                self.end_headers()
+                self.wfile.write(body)
+
+            def log_message(self, format: str, *args: Any) -> None:
+                return
+
+        srv = ThreadingHTTPServer(("127.0.0.1", 0), H)
+        threading.Thread(target=srv.serve_forever, kwargs={"poll_interval": 0.02}, daemon=True).start()
+        old = upstream.MAX_BODY_BYTES
+        upstream.MAX_BODY_BYTES = 500
+        client = UpstreamClient("t/1", timeout_s=3)
+        try:
+            with self.assertRaises(UpstreamError) as ctx:
+                await client.get_json(f"http://127.0.0.1:{srv.server_address[1]}/")
+            self.assertIn("larger", str(ctx.exception))
+        finally:
+            upstream.MAX_BODY_BYTES = old
+            srv.shutdown()
+            srv.server_close()
+            client.close()

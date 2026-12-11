@@ -183,9 +183,6 @@
       animation: none;
     }
   }
-  :global(.sheet) strong {
-    font-size: 24px;
-  }
   :global(.sheet) .route {
     padding: 10px 14px;
   }

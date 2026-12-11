@@ -21,7 +21,7 @@
   role="img"
   aria-label={`Altitude colour legend, from 0 to 40,000 feet, ${order}; grey means last known position`}
 >
-  <div class="bar" style={`background: linear-gradient(90deg, ${stops})`}></div> <!-- taste-skill-ignore: a continuous colour scale is data, not decoration -->
+  <div class="bar" style={`background: linear-gradient(90deg, ${stops})`}></div>
   <div class="ticks">
     {#each LEGEND as l (l.ft)}<span>{l.label}</span>{/each}
   </div>
@@ -34,7 +34,7 @@
     padding: 10px 12px 8px;
     border-radius: var(--radius);
     background: var(--surface);
-    font-size: 11px;
+    font-size: var(--fs-xs);
     font-weight: 500;
     font-variant-numeric: tabular-nums;
     color: var(--text-dim);

@@ -147,3 +147,17 @@ class TrailPersistenceTest(unittest.IsolatedAsyncioTestCase):
             self.assertIsNone(second.snapshot(8))
             await asyncio.sleep(0)
             await second.stop()
+
+
+class TrailEvictionTest(unittest.TestCase):
+    def test_the_least_recently_seen_trail_is_evicted_instead_of_refusing_new_aircraft(self) -> None:
+        s = TrailStore(min_interval_s=1, max_trails=3)
+        for h in (1, 2, 3):
+            s.record(Aircraft(hex=h, lat=1, lon=1), 10.0 + h, 10.0 + h)
+        s.record(Aircraft(hex=1, lat=1, lon=1), 100.0, 100.0)  # 1 is seen again: now 2 is the oldest
+        self.assertTrue(s.record(Aircraft(hex=4, lat=2, lon=2), 101.0, 101.0))
+        self.assertIsNone(s.snapshot(2))
+        self.assertIsNotNone(s.snapshot(1))
+        self.assertIsNotNone(s.snapshot(4))
+        self.assertEqual((len(s), s.evicted), (3, 1))
+        self.assertEqual(s.points, sum(len(s.snapshot(h)["t"]) for h in (1, 3, 4) if s.snapshot(h)))  # type: ignore[index]

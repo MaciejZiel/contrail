@@ -89,22 +89,13 @@
     margin: 0 auto;
   }
   .card > * {
-    animation: rise 0.45s cubic-bezier(0.2, 0.8, 0.2, 1) both;
+    animation: rise var(--rise) var(--ease-out) both;
   }
   .card > :nth-child(2) {
-    animation-delay: 60ms;
+    animation-delay: 20ms;
   }
-  .card > :nth-child(3) {
-    animation-delay: 120ms;
-  }
-  .card > :nth-child(n + 4) {
-    animation-delay: 180ms;
-  }
-  @keyframes rise {
-    from {
-      opacity: 0;
-      transform: translateY(12px);
-    }
+  .card > :nth-child(n + 3) {
+    animation-delay: 40ms;
   }
   @media (prefers-reduced-motion: reduce) {
     .card > * {

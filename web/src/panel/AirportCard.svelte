@@ -1,4 +1,5 @@
 <script lang="ts">
+  import CloseIcon from "../ui/CloseIcon.svelte";
   import { onMount } from "svelte";
   import { fetchAirport, fetchWeather, type AirportDetail, type Loaded, type NearbyAircraft, type Weather } from "../core/api";
   import { fmtAge, fmtAlt, fmtVrate } from "../core/format";
@@ -88,7 +89,7 @@
         <p class="sub">{airport.type}{airport.scheduled_service ? ", scheduled service" : ""}{airport.region ? ` · ${airport.region}` : ""}</p>
       {/if}
     </div>
-    <button class="close" onclick={onClose} aria-label="Close airport details">×</button>
+    <button class="close" onclick={onClose} aria-label="Close airport details"><CloseIcon /></button>
   </header>
 
   <section class="block" aria-label="Weather" style="--i: 1">
@@ -211,7 +212,7 @@
     overscroll-behavior: contain;
     background: var(--surface);
     border-radius: var(--radius);
-    box-shadow: var(--shadow); /* taste-skill-ignore: the desktop card floats over the map */
+    box-shadow: var(--shadow);
   }
   .panel > :global(*) {
     flex: none;
@@ -219,14 +220,8 @@
   /* each part rises in turn */
   header,
   .block {
-    animation: rise 0.45s cubic-bezier(0.2, 0.8, 0.2, 1) both;
-    animation-delay: calc(var(--i, 0) * 60ms);
-  }
-  @keyframes rise {
-    from {
-      opacity: 0;
-      transform: translateY(12px);
-    }
+    animation: rise var(--rise) var(--ease-out) both;
+    animation-delay: calc(min(var(--i, 0), 2) * 20ms);
   }
   @media (prefers-reduced-motion: reduce) {
     header,
@@ -270,7 +265,8 @@
     border: 0;
     border-radius: var(--radius);
     background: none;
-    font-size: 26px;
+    display: grid;
+    place-items: center;
     color: var(--text-dim);
     cursor: pointer;
     transition: background-color 0.15s, color 0.15s;

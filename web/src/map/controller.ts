@@ -168,7 +168,7 @@ export class MapController {
         attr?.classList.remove("maplibregl-compact-show");
         attr?.removeAttribute("open");
       }
-      void loadLimits("./");
+      this.readSource();
       this.poller.start();
       void fetchAirportCatalog(this.catalogAbort.signal).then(
         (rows) => this.airports.install(rows),
@@ -177,11 +177,18 @@ export class MapController {
     });
     this.timers.push(
       setInterval(() => this.updateLiveTrail(), 1000),
+      // the server's own source state, so the freshness pill can tell a stopped feed from a slow one
+      setInterval(() => this.readSource(), 30000),
       setInterval(() => {
         o.store.prune(serverNow(), limits.hideAfterS);
         o.onData();
       }, 30000),
     );
+  }
+
+  private readSource(): void {
+    if (document.hidden) return;
+    void loadLimits("./").then((source) => this.poller.setSource(source));
   }
 
   private theme: Theme;

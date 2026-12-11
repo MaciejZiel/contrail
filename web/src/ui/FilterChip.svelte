@@ -1,10 +1,11 @@
 <script lang="ts">
+  import CloseIcon from "./CloseIcon.svelte";
   let { label, onClear, clearLabel, id }: { label: string; onClear: () => void; clearLabel: string; id?: string } = $props();
 </script>
 
 <div class="chip" data-testid={id}>
   <span>{label}</span>
-  <button onclick={onClear} aria-label={clearLabel}>×</button>
+  <button onclick={onClear} aria-label={clearLabel}><CloseIcon /></button>
 </div>
 
 <style>
@@ -31,7 +32,8 @@
     border: 0;
     border-radius: var(--radius-sm);
     background: none;
-    font-size: 18px;
+    display: grid;
+    place-items: center;
     cursor: pointer;
     color: var(--text-dim);
   }

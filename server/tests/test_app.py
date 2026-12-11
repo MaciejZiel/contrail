@@ -2,15 +2,17 @@ import asyncio
 import json
 import tempfile
 import threading
+import time
 import unittest
 from http.server import ThreadingHTTPServer
+from typing import Any
 
 from flightmap import codec
 from flightmap.app import create_app
 from flightmap.config import Settings
 from flightmap.demo import DemoTraffic
 from flightmap.fixture_upstream import make_handler
-from flightmap.tiles import tile_of
+from flightmap.tiles import tile_of, tiles_in_rect
 from flightmap.upstream import TokenBucket
 
 from .asgi import asgi_get
@@ -130,7 +132,77 @@ class AppTest(AppBase):
         status = await asgi_get(self.app, "/api/v1/status")
         self.assertEqual(status.status, 200)
         self.assertIn(b'"tiles_cached":9', status.body)
-        self.assertEqual((await asgi_get(self.app, "/api/v1/health")).status, 200)
+        self.assertLess(json.loads(status.body)["last_success_age_s"], 60)
+        health = await asgi_get(self.app, "/api/v1/health")
+        self.assertEqual(health.status, 200)
+        self.assertTrue(json.loads(health.body)["ok"])
+
+
+class HealthTest(AppBase):
+    """/health is what monitoring looks at: it must fail when the map has nothing current to show."""
+
+    async def _health(self) -> tuple[int, dict[str, Any]]:
+        r = await asgi_get(self.app, "/api/v1/health")
+        self.assertEqual(r.headers["cache-control"], "no-store")
+        return r.status, json.loads(r.body)
+
+    async def test_a_server_that_just_started_is_healthy_before_its_first_fetch(self) -> None:
+        status, body = await self._health()
+        self.assertEqual(status, 200)
+        self.assertIsNone(body["last_success_age_s"])
+
+    async def test_no_successful_fetch_since_the_start_long_ago_is_unhealthy(self) -> None:
+        self.upstream.shutdown()  # the source is gone, and a viewer asks for traffic
+        self.upstream.server_close()
+        await asgi_get(self.app, f"/api/v1/aircraft?{RECT}")
+        self.app.state.api.started_at -= 700
+        status, body = await self._health()
+        self.assertEqual(status, 503)
+        self.assertEqual(body["reason"], "no_upstream_success")
+
+    async def test_an_old_last_success_is_unhealthy_and_says_how_old(self) -> None:
+        await asgi_get(self.app, f"/api/v1/aircraft?{RECT}")
+        self.app.state.cache.status.last_success_at = time.time() - 700
+        status, body = await self._health()
+        self.assertEqual(status, 503)
+        self.assertFalse(body["ok"])
+        self.assertEqual(body["reason"], "upstream_stale")
+        self.assertGreaterEqual(body["last_success_age_s"], 700)
+
+    async def test_no_tile_within_the_max_age_is_unhealthy(self) -> None:
+        await asgi_get(self.app, f"/api/v1/aircraft?{RECT}")
+        self.app.state.api.started_at -= 700
+        for entry in self.app.state.cache.entries(tiles_in_rect(39, 27, 41, 29)):
+            entry.fetched_at -= self.settings.max_tile_age_s + 60
+        status, body = await self._health()
+        self.assertEqual(status, 503)
+        self.assertEqual(body["reason"], "no_fresh_tiles")
+        self.assertGreater(body["newest_tile_age_s"], self.settings.max_tile_age_s)
+
+    async def test_an_idle_server_that_fetches_only_on_demand_is_healthy(self) -> None:
+        # no background plan (PREFETCH_REGIONS=off) and no viewer: nothing should be fetched, so no age is a fault
+        self.app.state.api.started_at -= 7000
+        status, body = await self._health()
+        self.assertEqual(status, 200)
+        self.assertTrue(body["idle"])
+
+    async def test_demo_mode_is_always_healthy(self) -> None:
+        app = create_app(Settings(demo_mode=True, gzip=False))
+        app.state.api.started_at -= 7000
+        r = await asgi_get(app, "/api/v1/health")
+        self.assertEqual(r.status, 200)
+
+
+class SnapshotCacheBoundTest(AppBase):
+    async def test_cached_responses_stay_under_the_byte_limit(self) -> None:
+        api = self.app.state.api
+        first = await asgi_get(self.app, f"/api/v1/aircraft?{RECT}")
+        api.snapshot_cache_bytes = 3 * len(first.body)
+        for x in range(30, 40):
+            r = await asgi_get(self.app, f"/api/v1/aircraft?x0={x}&y0=27&x1={x + 2}&y1=29")
+            self.assertEqual(r.status, 200)
+            self.assertLessEqual(api.cached_snapshot_bytes, api.snapshot_cache_bytes)
+        self.assertGreater(api.cached_snapshot_bytes, 0)
 
 
 class BasePathTest(unittest.IsolatedAsyncioTestCase):

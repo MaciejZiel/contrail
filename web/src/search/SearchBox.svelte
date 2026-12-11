@@ -1,4 +1,5 @@
 <script lang="ts">
+  import CloseIcon from "../ui/CloseIcon.svelte";
   import { searchAll, type SearchAircraft, type SearchAirline, type SearchAirport, type SearchResults } from "../core/api";
   import { fmtAlt } from "../core/format";
 
@@ -155,7 +156,7 @@
     }}
   />
   {#if query}
-    <button class="clear" onclick={clear} aria-label="Clear search" type="button">×</button>
+    <button class="clear" onclick={clear} aria-label="Clear search" type="button"><CloseIcon /></button>
   {/if}
 
   {#if open}
@@ -261,7 +262,8 @@
     border: 0;
     background: none;
     color: var(--text-dim);
-    font-size: 22px;
+    display: grid;
+    place-items: center;
     cursor: pointer;
   }
   .clear:hover {
@@ -277,7 +279,14 @@
     padding: 6px;
     border-radius: var(--radius);
     background: var(--surface);
-    box-shadow: var(--shadow); /* taste-skill-ignore: results float over the map */
+    box-shadow: var(--shadow);
+  }
+  @media (max-width: 640px) {
+    /* the field is narrow on a phone; the results take the full width of the screen */
+    .results {
+      right: auto;
+      width: calc(100vw - 2 * var(--gutter));
+    }
   }
   .group {
     padding: 10px 10px 4px;
@@ -287,7 +296,7 @@
   }
   .row {
     display: grid;
-    grid-template-columns: 64px 1fr auto;
+    grid-template-columns: minmax(64px, max-content) 1fr auto;
     gap: 10px;
     align-items: center;
     min-height: 44px;
@@ -304,7 +313,7 @@
     background: var(--surface-2);
   }
   .row.active {
-    box-shadow: inset 3px 0 0 var(--accent); /* taste-skill-ignore: active row marker, not a shadow */
+    background: var(--accent-soft);
   }
   .mono {
     font-family: var(--font);

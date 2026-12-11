@@ -256,7 +256,7 @@
     border-radius: var(--radius-sm);
     background: var(--accent);
     color: var(--accent-ink);
-    font: 700 12px/20px var(--font);
+    font: 700 var(--fs-xs)/20px var(--font);
     text-align: center;
   }
   .panel {
@@ -267,7 +267,7 @@
     padding: 18px;
     border-radius: var(--radius);
     background: var(--surface);
-    box-shadow: var(--shadow); /* taste-skill-ignore: the filter menu floats over the map */
+    box-shadow: var(--shadow);
     z-index: 10;
     max-height: calc(var(--room, calc(100dvh - 76px)) - env(safe-area-inset-bottom));
     overflow-y: auto;

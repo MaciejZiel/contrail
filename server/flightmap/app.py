@@ -54,6 +54,8 @@ log = logging.getLogger("flightmap")
 
 WIDE_REQUEST_TILES = 12  # above this many tiles only traffic tiles are fetched
 SNAPSHOT_CACHE_SIZE = 128
+# A full-density world response is about half a megabyte: the encoded responses are also limited by size.
+SNAPSHOT_CACHE_BYTES = 16 * 1024 * 1024
 SNAPSHOT_EVERY_S = 60.0  # how often the tile cache is written to disk
 CACHE_CONTROL = "public, max-age=2, stale-while-revalidate=5"
 # Lookups of aircraft outside every cached tile may use this share of the upstream budget.
@@ -66,6 +68,9 @@ LOOKUP_RPS = 0.05  # single-aircraft ADSB.lol lookups, on their own thread and b
 WEATHER_RPS = 1.5  # NOAA allows 100 requests per minute
 ROUTE_RPS = 2.0
 LOOKUP_RETRY_AFTER_S = 20
+# /health fails when no tile fetch has succeeded for this long (also counted from the start, so a server
+# that never reached the source fails too, but only after this grace period)
+HEALTH_STALE_S = 600.0
 MIN_EXACT_LOOKUP_CHARS = 4
 
 
@@ -78,6 +83,7 @@ class _Snapshot:
     blocks: list[_Block]
     present: frozenset[int]
     encoded: tuple[int, bytes]
+    size: int = 0  # bytes held: the encoded body plus the block payloads it keeps alive
 
 
 class LookupsExhausted(Exception):
@@ -246,6 +252,8 @@ class Api:
         self.trails = trails
         self.traffic = load_traffic_tiles()
         self._snapshots: OrderedDict[str, _Snapshot] = OrderedDict()
+        self.snapshot_cache_bytes = SNAPSHOT_CACHE_BYTES
+        self.cached_snapshot_bytes = 0
         self._trail_results: OrderedDict[tuple[object, ...], tuple[float, bytes]] = OrderedDict()
         self._route_lookup = route_lookup
         self._weather = weather
@@ -258,6 +266,7 @@ class Api:
         # Any client can name any ICAO24, so lookups get their own small allowance, separate from the
         # tile budget: random addresses must not be able to starve the tiles everybody watches.
         self._lookups = TokenBucket(LOOKUP_RPS, burst=3.0)
+        self.started_at = time.time()
 
     def select_tiles(self, x0: int, y0: int, x1: int, y1: int) -> list[Tile]:
         tiles = tiles_in_rect(x0, y0, x1, y1)
@@ -316,10 +325,10 @@ class Api:
         snap = self._snapshots.get(digest)
         if snap is None:
             blocks, present = self._blocks(entries, level, flt)
-            snap = _Snapshot(blocks, present, encode_tiles(blocks))
-            self._snapshots[digest] = snap
-            while len(self._snapshots) > SNAPSHOT_CACHE_SIZE:
-                self._snapshots.popitem(last=False)
+            encoded = encode_tiles(blocks)
+            size = len(encoded[1]) + sum(len(b[5]) for b in blocks)
+            snap = _Snapshot(blocks, present, encoded, size)
+            self._remember(digest, snap)
         else:
             self._snapshots.move_to_end(digest)
         cached = snap.encoded
@@ -327,6 +336,19 @@ class Api:
             cached = self._with_kept(snap, entries, keep) or cached
         body = encode_header(cached[0], int(time.time() * 1000)) + cached[1]
         return Response(body, media_type="application/octet-stream", headers=headers)
+
+    def _remember(self, digest: str, snap: _Snapshot) -> None:
+        """Cache an encoded response; the least recently used go first, by count and by bytes. A response
+        larger than the whole limit is served but not kept."""
+        if snap.size > self.snapshot_cache_bytes:
+            return
+        self._snapshots[digest] = snap
+        self.cached_snapshot_bytes += snap.size
+        while (
+            len(self._snapshots) > SNAPSHOT_CACHE_SIZE
+            or self.cached_snapshot_bytes > self.snapshot_cache_bytes
+        ):
+            self.cached_snapshot_bytes -= self._snapshots.popitem(last=False)[1].size
 
     def _with_kept(self, snap: _Snapshot, entries: list[TileEntry], keep: int) -> tuple[int, bytes] | None:
         """Add the selected aircraft to its tile block of a cached, thinned snapshot (O(one block))."""
@@ -669,6 +691,7 @@ class Api:
             "current_rps",
             "budget_rps",
             "last_error",
+            "last_error_age_s",
             "prefetch_active",
             "coverage",
             "upstream_10min",
@@ -698,8 +721,42 @@ class Api:
             return JSONResponse({"error": "not found"}, status_code=404)
         return JSONResponse(self._status_data(), headers={"Cache-Control": "no-store"})
 
+    def _health_problem(self, success_age: float | None, newest_age: float | None) -> str | None:
+        if self.settings.demo_mode or not self.cache.wants_data():
+            return None  # demo traffic is generated in process; an idle server has nothing to fetch
+        if time.time() - self.started_at <= HEALTH_STALE_S and success_age is None:
+            return None  # starting up: give the first fetches time
+        if success_age is None:
+            return "no_upstream_success"
+        if success_age > HEALTH_STALE_S:
+            return "upstream_stale"
+        if newest_age is None or newest_age > self.settings.max_tile_age_s:
+            return "no_fresh_tiles"
+        return None
+
     async def health(self, _request: Request) -> Response:
-        return JSONResponse({"ok": True}, headers={"Cache-Control": "no-store"})
+        """200 while the map has current data, 503 with the reason and the ages when it does not."""
+        success_age, newest_age = self.cache.freshness()
+        problem = self._health_problem(success_age, newest_age)
+        body: dict[str, object] = {
+            "ok": problem is None,
+            "last_success_age_s": success_age,
+            "newest_tile_age_s": newest_age,
+            "idle": not self.settings.demo_mode and not self.cache.wants_data(),
+        }
+        if problem:
+            body["reason"] = problem
+        return JSONResponse(body, status_code=503 if problem else 200, headers={"Cache-Control": "no-store"})
+
+
+async def save_tile_snapshot(cache: TileCache, path: str) -> None:
+    """Save the tile cache without blocking the loop: rows are collected here, on the loop, and only
+    encoding and writing happen in a thread. A failure is logged; the next save tries again."""
+    rows = cache.snapshot_rows()
+    try:
+        await asyncio.to_thread(TileCache.write_snapshot, path, rows)
+    except Exception:
+        log.exception("could not save the tile snapshot")
 
 
 def build_provider(
@@ -732,9 +789,10 @@ def create_app(settings: Settings | None = None, provider: TileProvider | None =
         prefetch_always=settings.prefetch_always,
         traffic_mask=traffic_tiles,
     )
-    index = AircraftIndex()
+    # the index serves what the map can still show: live aircraft and ghosts, nothing older
+    index = AircraftIndex(max_age_s=max(settings.ghost_age_s, settings.max_tile_age_s))
     cache.listeners.append(index.update)
-    cache.expire_listeners.append(lambda tile: index.update(tile, [], 0.0))
+    cache.expire_listeners.append(index.forget)
     db_path = None
     if settings.data_dir:
         os.makedirs(settings.data_dir, exist_ok=True)
@@ -764,10 +822,7 @@ def create_app(settings: Settings | None = None, provider: TileProvider | None =
     async def snapshot_loop() -> None:
         while True:
             await asyncio.sleep(SNAPSHOT_EVERY_S)
-            try:
-                await asyncio.to_thread(cache.save_snapshot, snapshot_path or "")
-            except OSError:
-                log.warning("could not save the tile snapshot", exc_info=True)
+            await save_tile_snapshot(cache, snapshot_path or "")
 
     @asynccontextmanager
     async def lifespan(_app: Starlette) -> AsyncGenerator[None]:

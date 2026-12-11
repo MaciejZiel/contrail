@@ -19,8 +19,20 @@ function ageRange(newest: number, oldest: number): string {
   return a === b ? a : `${a} to ${b}`;
 }
 
-/** Red only when the feed itself is failing; amber when some area is well behind; never alarming for normal tile rotation. */
+/**
+ * Seconds since the server's last successful fetch, when that is older than the max age: its source has stopped.
+ * Fresh tiles in view win over the status, which is read less often (an idle server that just woke up is fine).
+ */
+export function stalledFor(status: FeedStatus): number | null {
+  const src = status.source;
+  if (!src || src.lastSuccessAgeS === null || src.lastSuccessAgeS <= src.maxAgeS) return null;
+  if (status.tiles > 0 && status.newestAgeS <= src.maxAgeS) return null;
+  return src.lastSuccessAgeS;
+}
+
+/** Red only when the feed itself is failing (our server, or its source); amber when some area is well behind; never alarming for normal tile rotation. */
 export function tone(status: FeedStatus): Tone {
+  if (status.state !== "offline" && stalledFor(status) !== null) return "bad";
   switch (status.state) {
     case "offline":
       return "bad";
@@ -35,6 +47,10 @@ export function tone(status: FeedStatus): Tone {
 
 export function label(status: FeedStatus, count: number): string {
   const n = `${count.toLocaleString("en")} aircraft`;
+  const stalled = stalledFor(status);
+  if (status.state !== "offline" && stalled !== null) {
+    return count > 0 ? `No new data for ${age(stalled)} · ${n}` : `No new data for ${age(stalled)}`;
+  }
   switch (status.state) {
     case "loading":
       return "Loading traffic";
@@ -51,6 +67,13 @@ export function label(status: FeedStatus, count: number): string {
 }
 
 export function detail(status: FeedStatus): string {
+  const stalled = stalledFor(status);
+  if (status.state !== "offline" && stalled !== null) {
+    return (
+      `The server's last successful fetch from the ADS-B source was ${age(stalled)} ago; it keeps retrying. ` +
+      "Aircraft on the map are where that data left them, drawn as grey ghosts and then hidden as it ages."
+    );
+  }
   if (status.tiles) {
     return (
       `Median data age ${age(status.medianAgeS)}, oldest area ${age(status.oldestAgeS)}. ` +

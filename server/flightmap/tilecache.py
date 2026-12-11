@@ -31,6 +31,9 @@ from .upstream import TokenBucket, UpstreamError
 
 log = logging.getLogger("flightmap.tiles")
 MAX_INFLIGHT = 4
+# Last-resort limit for one tile fetch, whatever the provider does. The HTTP client already limits each request
+# to 25 s once it runs; this also covers waiting for its single worker behind up to MAX_INFLIGHT - 1 others.
+FETCH_TIMEOUT_S = 120.0
 MIN_RPS = 0.1
 DEFAULT_MAX_AGE_S = 900.0
 # Share of the budget that zoomed-in ("focus") tiles may use while wide views also want tiles.
@@ -102,7 +105,8 @@ class TileState:
 class ProviderStatus:
     ok: bool = True
     last_error: str = ""
-    last_success_at: float = 0.0
+    last_success_at: float = 0.0  # wall clock; 0 until the first successful fetch
+    last_error_at: float = 0.0  # wall clock
     requests: int = 0
     errors: int = 0
 
@@ -118,6 +122,8 @@ class TileCache:
     # How long tile data is still served, with its age, so the client can show an old aircraft as a faded
     # "ghost" instead of dropping it at max_age_s. 0 means: the same as max_age_s (no ghosts).
     ghost_age_s: float = 0.0
+    # Upper limit for one tile fetch, whatever the provider does inside it.
+    fetch_timeout_s: float = FETCH_TIMEOUT_S
     prefetch_plan: dict[Tile, PrefetchSpec] = field(default_factory=lambda: dict[Tile, PrefetchSpec]())
     prefetch_idle_s: float = 900.0
     prefetch_always: bool = False
@@ -277,6 +283,20 @@ class TileCache:
             }
         return out
 
+    def wants_data(self) -> bool:
+        """Whether the scheduler is meant to be fetching now: a background plan is active or a viewer asked
+        within the hot window. A server that only fetches on demand and has no viewers is idle, not failing."""
+        now = self._now()
+        recent = self._last_request > 0 and now - self._last_request <= self.hot_window_s
+        return recent or self._prefetch_active(now)
+
+    def freshness(self) -> tuple[float | None, float | None]:
+        """Seconds since the last successful fetch and age of the newest tile held (None: never / none)."""
+        wall = self._wall()
+        last = self.status.last_success_at
+        newest = min((wall - s.entry.fetched_at for s in self._states.values() if s.entry), default=None)
+        return (round(wall - last, 1) if last else None), (None if newest is None else round(newest, 1))
+
     def snapshot_status(self) -> dict[str, object]:
         now = self._now()
         wall = self._wall()
@@ -286,6 +306,10 @@ class TileCache:
             "provider": self.provider.name,
             "ok": self.status.ok,
             "last_error": re.sub(r"https?://\S+", "<upstream>", self.status.last_error)[:120],
+            "last_error_age_s": round(wall - self.status.last_error_at, 1)
+            if self.status.last_error_at
+            else None,
+            "last_success_age_s": self.freshness()[0],
             "requests": self.status.requests,
             "errors": self.status.errors,
             "tiles_cached": len(ages),
@@ -505,32 +529,27 @@ class TileCache:
         st.last_attempt = self._now()
         self.status.requests += 1
         try:
-            aircraft = await self.provider.fetch_tile(tile)
+            # A total limit: a request that never returns (a DNS lookup that hangs, a server that drips its
+            # answer) would otherwise hold its slot for ever, and after MAX_INFLIGHT of them nothing is fetched.
+            aircraft = await asyncio.wait_for(self.provider.fetch_tile(tile), self.fetch_timeout_s)
         except UpstreamError as exc:
-            self.status.errors += 1
-            self.status.ok = False
-            self.status.last_error = str(exc)
-            st.failures += 1
-            if exc.status in (429, 503):
+            limited = exc.status in (429, 503)
+            self._failed(st, str(exc), limited)
+            if limited:
                 # Refused, not broken: leave this tile alone for a (jittered) while and slow everything down
-                self._record("limited")
                 cooldown = min(
                     LIMITED_TILE_COOLDOWN_CAP_S, LIMITED_TILE_COOLDOWN_S * 2 ** min(st.failures - 1, 3)
                 )
                 st.next_attempt = self._now() + cooldown * self._jitter()
                 self._on_rate_limited(exc.retry_after)
-            else:
-                self._record("error")
-                st.next_attempt = self._now() + min(60.0, 2.0**st.failures)
             log.warning("tile %s fetch failed: %s", tile, exc)
             return
+        except TimeoutError:
+            self._failed(st, f"tile fetch timed out after {self.fetch_timeout_s:g} s", False)
+            log.warning("tile %s fetch timed out after %g s", tile, self.fetch_timeout_s)
+            return
         except Exception:
-            self.status.errors += 1
-            self.status.ok = False
-            self.status.last_error = "internal provider error"
-            self._record("error")
-            st.failures += 1
-            st.next_attempt = self._now() + min(60.0, 2.0**st.failures)
+            self._failed(st, "internal provider error", False)
             log.exception("tile %s provider crashed", tile)
             return
         st.failures = 0
@@ -562,6 +581,16 @@ class TileCache:
             except Exception:
                 log.exception("tile listener failed")
 
+    def _failed(self, st: TileState, message: str, limited: bool) -> None:
+        self.status.errors += 1
+        self.status.ok = False
+        self.status.last_error = message
+        self.status.last_error_at = self._wall()
+        st.failures += 1
+        self._record("limited" if limited else "error")
+        if not limited:
+            st.next_attempt = self._now() + min(60.0, 2.0**st.failures)
+
     def _recover_rate(self, now: float) -> None:
         """Additive increase back towards the configured budget, paced by time.
 
@@ -579,20 +608,31 @@ class TileCache:
             self._bucket.rate = min(self.budget_rps, self._bucket.rate + step)
             self._last_rate_change = now
 
-    def save_snapshot(self, path: str) -> int:
-        """Write the tiles that are still worth showing to ``path`` (gzip JSON, replaced atomically), so a restart
-        does not begin with an empty map. Returns the number of tiles written."""
+    def snapshot_rows(self) -> list[tuple[int, int, float, bytes]]:
+        """The tiles still worth showing, as (x, y, fetched_at, payload). Call it on the event loop: it reads
+        the live tile states, which the loop keeps changing."""
         wall = self._wall()
-        rows = [
-            {"x": t[0], "y": t[1], "t": e.fetched_at, "p": base64.b64encode(e.payload).decode("ascii")}
+        return [
+            (t[0], t[1], e.fetched_at, e.payload)
             for t, st in self._states.items()
             if (e := st.entry) is not None and wall - e.fetched_at <= self._ghost
         ]
+
+    @staticmethod
+    def write_snapshot(path: str, rows: list[tuple[int, int, float, bytes]]) -> int:
+        """Write rows from ``snapshot_rows`` to ``path`` (gzip JSON, replaced atomically). Touches no cache
+        state, so it can run in a thread. Returns the number of tiles written."""
+        data = [{"x": x, "y": y, "t": t, "p": base64.b64encode(p).decode("ascii")} for x, y, t, p in rows]
         tmp = f"{path}.tmp"
         with gzip.open(tmp, "wt", encoding="utf-8", compresslevel=3) as f:
-            json.dump({"v": 1, "tiles": rows}, f, separators=(",", ":"))
+            json.dump({"v": 1, "tiles": data}, f, separators=(",", ":"))
         os.replace(tmp, path)
         return len(rows)
+
+    def save_snapshot(self, path: str) -> int:
+        """Save the tiles to ``path`` so a restart does not begin with an empty map (both steps on the caller's
+        thread; see ``save_tile_snapshot`` in app.py for the background save)."""
+        return self.write_snapshot(path, self.snapshot_rows())
 
     def load_snapshot(self, path: str) -> list[tuple[Tile, list[Aircraft], float]]:
         """Restore tiles saved by ``save_snapshot`` that are not older than the ghost age. They are served with
@@ -677,11 +717,14 @@ class TileCache:
                     listener(tile)
 
     def _evict(self, now: float) -> None:
+        """Forget tiles nobody asked for in ``evict_after_s``, once their data has expired. A tile that still
+        holds servable data (for instance one restored from disk, which nobody has asked for yet) stays."""
         self._expire_old_entries()
         for tile in [
             t
             for t, s in self._states.items()
             if now - s.last_demand > self.evict_after_s
+            and s.entry is None
             and t not in self._inflight
             and t not in self._prefetch_set
         ]:

@@ -121,6 +121,12 @@
     margin-bottom: 8px;
     min-height: 1.5em;
   }
+  /* a half-width card has no room for title and value side by side at body size: value under the title */
+  .spark:not(.big) .head {
+    flex-direction: column;
+    align-items: flex-start;
+    gap: 0;
+  }
   .val {
     white-space: nowrap;
   }
