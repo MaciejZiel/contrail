@@ -283,6 +283,13 @@ class TileCache:
             }
         return out
 
+    def wants_data(self) -> bool:
+        """Whether the scheduler is meant to be fetching now: a background plan is active or a viewer asked
+        within the hot window. A server that only fetches on demand and has no viewers is idle, not failing."""
+        now = self._now()
+        recent = self._last_request > 0 and now - self._last_request <= self.hot_window_s
+        return recent or self._prefetch_active(now)
+
     def freshness(self) -> tuple[float | None, float | None]:
         """Seconds since the last successful fetch and age of the newest tile held (None: never / none)."""
         wall = self._wall()

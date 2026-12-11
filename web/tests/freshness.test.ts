@@ -32,7 +32,7 @@ describe("freshness pill", () => {
   });
 
   it("turns red when the server's source has stopped, with the age of its last success", () => {
-    const s = st({ state: "old", medianAgeS: 1600, oldestAgeS: 1700, source: { lastSuccessAgeS: 1626, maxAgeS: 900 } });
+    const s = st({ state: "old", medianAgeS: 1600, oldestAgeS: 1700, newestAgeS: 1626, source: { lastSuccessAgeS: 1626, maxAgeS: 900 } });
     expect(tone(s)).toBe("bad");
     expect(label(s, 318)).toBe("No new data for 27 min · 318 aircraft");
     expect(detail(s)).toMatch(/last successful fetch from the ADS-B source was 27 min ago/);
@@ -44,6 +44,11 @@ describe("freshness pill", () => {
     const dead = st({ state: "slow", tiles: 0, source: { lastSuccessAgeS: 4000, maxAgeS: 900 } });
     expect(tone(dead)).toBe("bad");
     expect(label(dead, 0)).toBe("No new data for 67 min");
+  });
+  it("trusts fresh tiles over an older status: an idle server that just woke up is not stalled", () => {
+    const s = st({ medianAgeS: 8, oldestAgeS: 12, newestAgeS: 4, source: { lastSuccessAgeS: 7200, maxAgeS: 900 } });
+    expect(tone(s)).toBe("ok");
+    expect(label(s, 40)).toBe("Live · 40 aircraft");
   });
   it("stays calm while the source is behind by less than the max age", () => {
     const s = st({ medianAgeS: 20, oldestAgeS: 80, source: { lastSuccessAgeS: 300, maxAgeS: 900 } });

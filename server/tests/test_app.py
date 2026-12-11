@@ -152,6 +152,9 @@ class HealthTest(AppBase):
         self.assertIsNone(body["last_success_age_s"])
 
     async def test_no_successful_fetch_since_the_start_long_ago_is_unhealthy(self) -> None:
+        self.upstream.shutdown()  # the source is gone, and a viewer asks for traffic
+        self.upstream.server_close()
+        await asgi_get(self.app, f"/api/v1/aircraft?{RECT}")
         self.app.state.api.started_at -= 700
         status, body = await self._health()
         self.assertEqual(status, 503)
@@ -175,6 +178,13 @@ class HealthTest(AppBase):
         self.assertEqual(status, 503)
         self.assertEqual(body["reason"], "no_fresh_tiles")
         self.assertGreater(body["newest_tile_age_s"], self.settings.max_tile_age_s)
+
+    async def test_an_idle_server_that_fetches_only_on_demand_is_healthy(self) -> None:
+        # no background plan (PREFETCH_REGIONS=off) and no viewer: nothing should be fetched, so no age is a fault
+        self.app.state.api.started_at -= 7000
+        status, body = await self._health()
+        self.assertEqual(status, 200)
+        self.assertTrue(body["idle"])
 
     async def test_demo_mode_is_always_healthy(self) -> None:
         app = create_app(Settings(demo_mode=True, gzip=False))

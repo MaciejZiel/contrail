@@ -19,10 +19,15 @@ function ageRange(newest: number, oldest: number): string {
   return a === b ? a : `${a} to ${b}`;
 }
 
-/** Seconds since the server's last successful fetch, when that is older than the max age: its source has stopped. */
+/**
+ * Seconds since the server's last successful fetch, when that is older than the max age: its source has stopped.
+ * Fresh tiles in view win over the status, which is read less often (an idle server that just woke up is fine).
+ */
 export function stalledFor(status: FeedStatus): number | null {
   const src = status.source;
-  return src && src.lastSuccessAgeS !== null && src.lastSuccessAgeS > src.maxAgeS ? src.lastSuccessAgeS : null;
+  if (!src || src.lastSuccessAgeS === null || src.lastSuccessAgeS <= src.maxAgeS) return null;
+  if (status.tiles > 0 && status.newestAgeS <= src.maxAgeS) return null;
+  return src.lastSuccessAgeS;
 }
 
 /** Red only when the feed itself is failing (our server, or its source); amber when some area is well behind; never alarming for normal tile rotation. */

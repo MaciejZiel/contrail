@@ -722,8 +722,8 @@ class Api:
         return JSONResponse(self._status_data(), headers={"Cache-Control": "no-store"})
 
     def _health_problem(self, success_age: float | None, newest_age: float | None) -> str | None:
-        if self.settings.demo_mode:
-            return None  # demo traffic is generated in process, there is no source to lose
+        if self.settings.demo_mode or not self.cache.wants_data():
+            return None  # demo traffic is generated in process; an idle server has nothing to fetch
         if time.time() - self.started_at <= HEALTH_STALE_S and success_age is None:
             return None  # starting up: give the first fetches time
         if success_age is None:
@@ -742,6 +742,7 @@ class Api:
             "ok": problem is None,
             "last_success_age_s": success_age,
             "newest_tile_age_s": newest_age,
+            "idle": not self.settings.demo_mode and not self.cache.wants_data(),
         }
         if problem:
             body["reason"] = problem
