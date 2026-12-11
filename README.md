@@ -21,6 +21,10 @@
 </p>
 
 <p align="center">
+  <img src="docs/assets/demo.gif" alt="Contrail live map: click an aircraft to open its flight panel with route, photo and track" width="860">
+</p>
+
+<p align="center">
   <img src="docs/screenshots/map-europe.png" alt="Europe with live traffic, drawn on a dark basemap with altitude-coloured aircraft" width="860">
 </p>
 
