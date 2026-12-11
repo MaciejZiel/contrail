@@ -35,6 +35,12 @@ export function trailSegments(trail: Trail): SegmentFeature[] {
   return out;
 }
 
+/** The neutral route line stays quiet; the flight deck's magenta one is drawn at full strength. */
+function routeOpacity(): number {
+  const r = ramp();
+  return r.routeLine === r.trailLine ? 0.65 : 0.95;
+}
+
 /** The selected aircraft's recorded trail plus a dashed projection ahead of it. */
 export class TrailLayer {
   private ready = false;
@@ -84,7 +90,7 @@ export class TrailLayer {
         source: "route",
         filter: ["==", ["get", "kind"], "remaining"],
         layout: { "line-cap": "round" },
-        paint: { "line-color": ramp().trailLine, "line-width": 2, "line-dasharray": [2, 3], "line-opacity": 0.65 },
+        paint: { "line-color": ramp().routeLine, "line-width": 2, "line-dasharray": [2, 3], "line-opacity": routeOpacity() },
       });
       map.addLayer({
         id: "route-estimated",
@@ -107,7 +113,8 @@ export class TrailLayer {
     const r = ramp();
     m.setPaintProperty("trail-casing", "line-color", r.casing);
     m.setPaintProperty("trail-ahead", "line-color", r.trailLine);
-    m.setPaintProperty("route-remaining", "line-color", r.trailLine);
+    m.setPaintProperty("route-remaining", "line-color", r.routeLine);
+    m.setPaintProperty("route-remaining", "line-opacity", routeOpacity());
     m.setPaintProperty("route-estimated", "line-color", r.trailMuted);
     this.setTrail(this.trail);
   }

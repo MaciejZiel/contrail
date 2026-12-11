@@ -9,6 +9,9 @@
   import Photo from "./Photo.svelte";
   import RouteBar from "./RouteBar.svelte";
   import Sparkline from "./Sparkline.svelte";
+  import FlightDeck from "./FlightDeck.svelte";
+  import PanelViewToggle from "./PanelViewToggle.svelte";
+  import type { PanelView } from "./deck";
 
   let {
     store,
@@ -17,6 +20,8 @@
     onTrail,
     onLocate,
     onRoute,
+    view = "standard",
+    onView,
   }: {
     store: AircraftStore;
     hex: string;
@@ -24,6 +29,9 @@
     onTrail: (t: Trail | null) => void;
     onLocate: (lat: number, lon: number) => void;
     onRoute: (r: RouteInfo | null) => void;
+    view?: PanelView;
+    /** Without it (the map-free fallback list) the panel has no view switch. */
+    onView?: (v: PanelView) => void;
   } = $props();
 
   let info = $state<Loaded<AircraftInfo>>({ state: "loading" });
@@ -168,11 +176,22 @@
     }
   }
 
-  let heading: HTMLHeadingElement | undefined;
+  let heading = $state<HTMLHeadingElement | undefined>();
   onMount(() => heading?.focus({ preventScroll: true })); // a new panel takes keyboard focus
+
+  // after a switch the other view's toggle is drawn: it takes the focus, so the keyboard stays where it was
+  let switched = $state(false);
+  function switchView(v: PanelView): void {
+    switched = true;
+    onView?.(v);
+  }
+  const ident = $derived([data?.type_code, data?.registration, data?.airline?.name].filter((s): s is string => Boolean(s)));
 </script>
 
-<aside class="panel" aria-label="Aircraft details" data-testid="aircraft-panel">
+<aside class="panel" class:deck-mode={view === "deck"} aria-label="Aircraft details" data-testid="aircraft-panel">
+  {#if view === "deck"}
+    <FlightDeck {store} {hex} {title} {ident} {live} {route} {view} onView={switchView} focusToggle={switched} {onClose} bind:heading />
+  {:else}
   <header>
     <div class="titles">
       <h2 tabindex="-1" bind:this={heading}>{title}</h2>
@@ -180,6 +199,7 @@
         {#if data?.airline}{data.airline.name}{:else if data?.type_name}{data.type_name}{:else}&nbsp;{/if}
       </p>
     </div>
+    {#if onView}<PanelViewToggle {view} onChange={switchView} focus={switched} />{/if}
     <button class="close" onclick={onClose} aria-label="Close aircraft details"><CloseIcon /></button>
   </header>
 
@@ -231,6 +251,7 @@
     <button class="ghost" onclick={copyLink}>{copied ? "Link copied" : "Copy link"}</button>
     <span class="muted">Data: ADSB.lol · routes: VRS standing data</span>
   </footer>
+  {/if}
   <span class="sr-only" aria-live="polite">{info.state === "ok" ? `Selected ${title}` : ""}</span>
   <span class="sr-only">{fmtAltFull(live.altFt, live.onGround)}</span>
 </aside>
@@ -308,11 +329,26 @@
     justify-content: space-between;
     gap: 8px;
   }
+  .titles {
+    flex: 1;
+    min-width: 0;
+  }
+  header > :global(.toggle) {
+    margin-top: -2px;
+  }
+  /* the flight deck brings its own instrument surface */
+  .panel.deck-mode {
+    padding: 0;
+    overflow: visible;
+    background: none;
+    box-shadow: none;
+  }
   h2 {
     margin: 0;
     outline: none; /* focused by script so a screen reader announces it; not an interactive control */
     font: 700 var(--fs-xl) / 1.05 var(--font);
     letter-spacing: -0.02em;
+    overflow-wrap: anywhere;
   }
   .sub {
     margin: 4px 0 0;

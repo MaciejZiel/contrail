@@ -35,6 +35,16 @@ export function greatCircle(lat1: number, lon1: number, lat2: number, lon2: numb
   return segments;
 }
 
+/** Initial great-circle bearing (degrees true, 0..360) from the first point towards the second. */
+export function initialBearing(lat1: number, lon1: number, lat2: number, lon2: number): number {
+  const p1 = lat1 * RAD;
+  const p2 = lat2 * RAD;
+  const dl = (lon2 - lon1) * RAD;
+  const y = Math.sin(dl) * Math.cos(p2);
+  const x = Math.cos(p1) * Math.sin(p2) - Math.sin(p1) * Math.cos(p2) * Math.cos(dl);
+  return ((Math.atan2(y, x) / RAD) + 360) % 360;
+}
+
 export interface Eta {
   remainingKm: number;
   minutes: number;

@@ -154,13 +154,16 @@ export class Plane {
     return Math.max(0, this.altFt + (this.vrateFpm / 60) * dt);
   }
 
+  /** Track (degrees) at ``now``: the reported one, carried on through the current turn for as long as the turn is extrapolated. */
+  trackAt(now: number): number | null {
+    if (this.track === null || this.turnRate === 0) return this.track;
+    return (this.track + (this.turnRate * 180 / Math.PI) * Math.min(Math.max(now - this.t0, 0), this.turnLimit()) + 360) % 360;
+  }
+
   /** Ease the drawn heading towards the reported track; returns the heading in degrees. */
   easeTrack(frameDt: number, now?: number): number {
     if (this.track === null) return this.shownTrack;
-    let target = this.track;
-    if (this.turnRate !== 0 && now !== undefined) {
-      target = (target + (this.turnRate * 180 / Math.PI) * Math.min(Math.max(now - this.t0, 0), this.turnLimit()) + 360) % 360;
-    }
+    const target = now === undefined ? this.track : (this.trackAt(now) ?? this.track);
     const d = angleDiff(this.shownTrack, target);
     const a = 1 - Math.exp(-frameDt / 0.35);
     this.shownTrack = (this.shownTrack + d * a + 360) % 360;

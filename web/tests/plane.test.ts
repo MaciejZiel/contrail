@@ -212,3 +212,18 @@ describe("AircraftStore", () => {
     expect(lonToX(0)).toBe(0.5);
   });
 });
+
+describe("Plane.trackAt", () => {
+  it("is the reported track in straight flight and carries a turn on for its limited time", () => {
+    const p = new Plane(0x48ad08);
+    expect(p.trackAt(0)).toBeNull();
+    p.update(rec({ track: 90 }), 1000, 1000);
+    expect(p.trackAt(1005)).toBe(90);
+    // 30 degrees in 10 s: a standard rate turn of 3 degrees per second to the right
+    p.update(rec({ track: 120 }), 1010, 1010);
+    expect(p.trackAt(1010)).toBeCloseTo(120);
+    expect(p.trackAt(1015)).toBeCloseTo(135);
+    // a turn is extrapolated for at most 90 degrees (30 s at this rate), then the aircraft flies straight
+    expect(p.trackAt(1100)).toBeCloseTo(210);
+  });
+});

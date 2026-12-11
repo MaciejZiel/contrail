@@ -26,6 +26,7 @@
   import FilterChip from "./ui/FilterChip.svelte";
   import ViewList from "./ui/ViewList.svelte";
   import FreshnessChip from "./ui/FreshnessChip.svelte";
+  import { initialPanelView, loadPanelView, savePanelView, type PanelView } from "./panel/deck";
 
   const store = new AircraftStore();
   const typeHexes = new TypeHexes();
@@ -43,7 +44,7 @@
   async function revealSelected(n: number): Promise<void> {
     await tick();
     const pos = ctl?.aircraft?.screenPosition(n);
-    const panel = document.querySelector<HTMLElement>(".side, .sheet");
+    const panel = document.querySelector<HTMLElement>(".side, .sheet, .deck-host");
     if (!ctl || !pos || !panel) return;
     const box = panel.getBoundingClientRect();
     const mapBox = ctl.map.getContainer().getBoundingClientRect();
@@ -114,6 +115,19 @@
     ctl?.setTheme(theme);
   });
 
+  // the flight deck view: cockpit colours on the map, the choice in the URL, and the selection kept clear of the deck
+  $effect(() => {
+    const deck = ui.panelView === "deck"; // read first, as for the theme
+    ctl?.setInstrumentColours(deck);
+  });
+
+  function setPanelView(v: PanelView): void {
+    ui.panelView = v;
+    savePanelView(v);
+    ctl?.syncUrl();
+    if (ui.selected) void revealSelected(parseInt(ui.selected, 16));
+  }
+
   function setTrails(m: TrailMinutes): void {
     ui.trails = m;
     ctl?.setRecentTrails(m);
@@ -144,6 +158,7 @@
     ui.filters = view.filters;
     ui.trails = view.trails;
     ui.globe = view.globe;
+    ui.panelView = initialPanelView(view.deck, loadPanelView());
     typeHexes.setTypes(view.filters.types);
     ui.zoom = view.zoom;
     const params = new URLSearchParams(location.search);
@@ -176,7 +191,7 @@
           offline: params.get("bm") === "offline",
           theme: themeState.theme,
           workerUrl: worker.url,
-          getUrlSelection: () => ({ selected: ui.selected, airport: ui.airport, filters: ui.filters, trails: ui.trails, globe: ui.globe }),
+          getUrlSelection: () => ({ selected: ui.selected, airport: ui.airport, filters: ui.filters, trails: ui.trails, globe: ui.globe, deck: ui.panelView === "deck" }),
           accepts: accept,
           onTrailsStatus: (st) => (ui.trailsStatus = st),
           getSelected: () => (ui.selected ? parseInt(ui.selected, 16) : null),
@@ -192,6 +207,7 @@
         return showProblem(initProblem(err instanceof Error ? err.message : String(err)), view);
       }
       ctl = c;
+      c.setInstrumentColours(ui.panelView === "deck");
       if (view.trails) c.setRecentTrails(view.trails);
       if (pendingLocate) c.flyTo(pendingLocate.lat, pendingLocate.lon, 8);
       // the map must finish loading in reasonable time, or the visitor gets an explanation instead of a blank page
@@ -242,9 +258,10 @@
   });
 
   const panelOpen = $derived(Boolean(ui.selected || ui.airport));
+  const deckOpen = $derived(Boolean(ui.selected) && ui.panelView === "deck");
 </script>
 
-<main class="app" class:has-panel={panelOpen} class:sheet-open={panelOpen && sheetHeight > 0} style={`--sheet-h:${panelOpen ? sheetHeight : 0}px`}>
+<main class="app" class:has-panel={panelOpen} class:deck-open={deckOpen} class:sheet-open={panelOpen && sheetHeight > 0} style={`--sheet-h:${panelOpen ? sheetHeight : 0}px`}>
   <h1 class="sr-only">Contrail, live air traffic map</h1>
 
   <!-- search and filters come before the map in the DOM, so they are first in the tab order, ahead of the attribution links inside the map -->
@@ -296,8 +313,8 @@
 
   {#if ui.selected}
     {#key ui.selected}
-      <PanelHost label="Aircraft details" onClose={() => selectAircraft(null)} onHeight={(h) => (sheetHeight = h)}>
-        <AircraftPanel {store} hex={ui.selected} onClose={() => selectAircraft(null)} onTrail={(t: Trail | null) => ctl?.setTrail(t)} onRoute={(r) => ctl?.setRoute(r)} onLocate={locateSelected} />
+      <PanelHost label="Aircraft details" deck={ui.panelView === "deck"} onClose={() => selectAircraft(null)} onHeight={(h) => (sheetHeight = h)}>
+        <AircraftPanel {store} hex={ui.selected} view={ui.panelView} onView={setPanelView} onClose={() => selectAircraft(null)} onTrail={(t: Trail | null) => ctl?.setTrail(t)} onRoute={(r) => ctl?.setRoute(r)} onLocate={locateSelected} />
       </PanelHost>
     {/key}
   {:else if ui.airport}
@@ -368,13 +385,13 @@
   }
   @media (min-width: 900px) {
     /* the panel sits on the right: the top bar and the bottom-right map furniture make room for it */
-    .has-panel .topbar {
+    .has-panel:not(.deck-open) .topbar {
       right: calc(var(--gutter) + 392px);
     }
-    .has-panel .legend-slot {
+    .has-panel:not(.deck-open) .legend-slot {
       right: calc(var(--gutter) + 392px);
     }
-    .has-panel :global(.maplibregl-ctrl-bottom-right) {
+    .has-panel:not(.deck-open) :global(.maplibregl-ctrl-bottom-right) {
       right: 392px;
     }
   }
@@ -386,6 +403,17 @@
   }
   .sheet-open .legend-slot {
     display: none;
+  }
+  /* where the flight deck reaches under the legend (narrower desktops), the legend sits above it */
+  @media (min-width: 900px) and (max-width: 1299px) {
+    .deck-open .legend-slot {
+      bottom: calc(316px + env(safe-area-inset-bottom));
+    }
+  }
+  /* the flight deck's route is magenta on the map as well */
+  .deck-open :global(.route-pin:not(.destination)) {
+    background: #e061e8;
+    color: #1b0619;
   }
   .notice {
     position: absolute;

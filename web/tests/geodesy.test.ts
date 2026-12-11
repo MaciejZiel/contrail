@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { estimateArrival, fmtDistance, fmtDuration, fmtUtc, greatCircle } from "../src/core/geodesy";
+import { estimateArrival, fmtDistance, fmtDuration, fmtUtc, greatCircle, initialBearing } from "../src/core/geodesy";
 import { haversineKm } from "../src/core/format";
 
 describe("greatCircle", () => {
@@ -44,5 +44,18 @@ describe("arrival estimate", () => {
     expect(fmtDuration(45)).toBe("45 min");
     expect(fmtDuration(125)).toBe("2 h 05 min");
     expect(fmtDistance(1852)).toBe("1,852 km (1,000 nm)");
+  });
+});
+
+describe("initial bearing", () => {
+  it("points along the cardinal directions and towards a known airport", () => {
+    expect(initialBearing(0, 0, 10, 0)).toBeCloseTo(0);
+    expect(initialBearing(0, 0, 0, 10)).toBeCloseTo(90);
+    expect(initialBearing(10, 0, 0, 0)).toBeCloseTo(180);
+    expect(initialBearing(0, 10, 0, 0)).toBeCloseTo(270);
+    // Amsterdam to Prague: roughly east-south-east
+    const b = initialBearing(52.31, 4.76, 50.1, 14.26);
+    expect(b).toBeGreaterThan(105);
+    expect(b).toBeLessThan(115);
   });
 });

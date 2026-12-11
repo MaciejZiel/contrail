@@ -6,7 +6,15 @@
     onClose,
     onHeight,
     label,
-  }: { children: Snippet; onClose: () => void; onHeight: (px: number) => void; label: string } = $props();
+    deck = false,
+  }: {
+    children: Snippet;
+    onClose: () => void;
+    onHeight: (px: number) => void;
+    label: string;
+    /** The flight deck: a wide instrument strip at the bottom on desktop, a sheet as tall as its content on phones. */
+    deck?: boolean;
+  } = $props();
 
   // Snap heights as fractions of the available height on phones.
   const PEEK = 196;
@@ -42,8 +50,10 @@
     };
   });
 
+  // the deck is as tall as its instruments; the standard sheet snaps
+  let deckHeight = $state(0);
   $effect(() => {
-    onHeight(desktop ? 0 : height);
+    onHeight(desktop ? 0 : deck ? deckHeight : height);
   });
 
   function down(e: PointerEvent): void {
@@ -96,11 +106,22 @@
 </script>
 
 {#if desktop}
-  <div class="side" role="region" aria-label={label}>
+  <!-- one element for both views, so switching views does not rebuild the panel (and refetch its data) -->
+  <div class={deck ? "deck-host" : "side"} role="region" aria-label={label}>
     {@render children()}
   </div>
 {:else}
-  <div class="sheet" class:dragging class:expanded style={`height:${height}px`} role="region" aria-label={label}>
+  <div
+    class="sheet"
+    class:deck
+    class:dragging
+    class:expanded
+    style={deck ? "" : `height:${height}px`}
+    role="region"
+    aria-label={label}
+    bind:offsetHeight={deckHeight}
+  >
+    {#if !deck}
     <div
       class="grab"
       role="button"
@@ -118,6 +139,7 @@
     >
       <span class="bar"></span>
     </div>
+    {/if}
     <div class="content">
       {@render children()}
     </div>
@@ -137,6 +159,29 @@
   .side > :global(.panel) {
     flex: 1;
     min-width: 0;
+  }
+  .deck-host {
+    position: absolute;
+    z-index: 6;
+    left: 0;
+    right: 0;
+    bottom: calc(40px + env(safe-area-inset-bottom));
+    width: min(820px, calc(100% - 2 * var(--gutter) - 112px));
+    margin-inline: auto;
+    display: flex;
+    animation: rise var(--rise) var(--ease-out) both;
+  }
+  .deck-host > :global(.panel) {
+    flex: 1;
+    min-width: 0;
+  }
+  .sheet.deck {
+    max-height: calc(100% - 84px);
+    background: #07090b;
+    padding-top: 8px;
+  }
+  .sheet.deck .content > :global(.panel) {
+    overflow-y: auto;
   }
   .sheet {
     position: absolute;
@@ -189,6 +234,9 @@
   @media (prefers-reduced-motion: reduce) {
     .sheet {
       transition: none;
+    }
+    .deck-host {
+      animation: none;
     }
   }
 </style>

@@ -193,3 +193,5 @@
 | https://www.npmjs.com/package/tinyqueue/v/3.0.0 | tinyqueue (bundled in the web app) | ISC | https://github.com/mourner/tinyqueue |
 | https://adsb.lol | ADSB.lol aircraft data (live API output; shown on the map and re-published through /api/v1 with an ODbL notice) | ODbL-1.0 | https://opendatacommons.org/licenses/odbl/1-0/ |
 | https://www.npmjs.com/package/@fontsource-variable/inter/v/5.3.0 | @fontsource-variable/inter (Inter variable font, self-hosted woff2, compiled into the app; Inter by The Inter Project Authors) | OFL-1.1 | https://github.com/rsms/inter/blob/master/LICENSE.txt |
+| https://www.npmjs.com/package/@fontsource/b612/v/5.3.1 | @fontsource/b612 (B612 font, self-hosted woff2, compiled into the app for the flight deck view; B612 by The B612 Project Authors) | OFL-1.1 | https://github.com/polarsys/b612/blob/master/OFL.txt |
+| https://www.npmjs.com/package/@fontsource/b612-mono/v/5.3.1 | @fontsource/b612-mono (B612 Mono font, self-hosted woff2, compiled into the app for the flight deck view; B612 by The B612 Project Authors) | OFL-1.1 | https://github.com/polarsys/b612/blob/master/OFL.txt |

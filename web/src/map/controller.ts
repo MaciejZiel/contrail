@@ -14,7 +14,7 @@ import { AircraftLayer } from "./aircraftLayer";
 import { AirportLayer } from "./airportLayer";
 import type { Theme } from "../core/theme";
 import { applyBasemapTheme, offlineStyle, onlineStyle } from "./style";
-import { setPaletteTheme } from "./palette";
+import { setPaletteInstrument, setPaletteTheme } from "./palette";
 import { RecentTrailsLayer, type TrailsStatus } from "./recentTrailsLayer";
 import { TrailLayer } from "./trailLayer";
 import { GlobeShading } from "./globeShading";
@@ -25,6 +25,7 @@ export interface UrlSelection {
   filters: Filters;
   trails: TrailMinutes;
   globe: boolean;
+  deck: boolean;
 }
 
 export interface ControllerOptions {
@@ -198,6 +199,13 @@ export class MapController {
   setTheme(theme: Theme): void {
     this.theme = theme;
     this.applyMapTheme();
+  }
+
+  /** The flight deck view: the selected aircraft turns cyan and its route magenta. */
+  setInstrumentColours(on: boolean): void {
+    setPaletteInstrument(on);
+    this.trail.applyTheme();
+    this.aircraft?.applyTheme();
   }
 
   /** The map, the globe included, follows the interface theme. */
