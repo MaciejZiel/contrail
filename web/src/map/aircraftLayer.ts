@@ -15,6 +15,23 @@ const MAX_LABELS = 250;
 /** Below this zoom MapLibre's globe is visibly curved; above it the flat drawing path is exact enough. */
 const GLOBE_FLAT_ZOOM = 12;
 const RAD = Math.PI / 180;
+/** Fastest ground speed worth animating smoothly (m/s), and the screen step that still looks smooth (CSS px). */
+const FAST_PLANE_MS = 300;
+const SMOOTH_STEP_PX = 0.5;
+/** Longest wait between frames while idle; keeps heading eases and staleness fades responsive. */
+const MAX_FRAME_MS = 250;
+const EARTH_CIRCUMFERENCE_M = 40075016.686;
+
+/**
+ * Milliseconds between idle frames at a zoom: just often enough that the fastest aircraft never jumps more
+ * than ``SMOOTH_STEP_PX``. Zoomed out, aircraft move a fraction of a pixel per second, so redrawing at the
+ * display rate only burns CPU and battery; zoomed in, this reaches one frame per display refresh.
+ */
+export function frameIntervalMs(zoom: number): number {
+  const metresPerPx = EARTH_CIRCUMFERENCE_M / (TILE_SIZE * 2 ** zoom);
+  const pxPerSecond = FAST_PLANE_MS / metresPerPx;
+  return clamp((SMOOTH_STEP_PX / pxPerSecond) * 1000, 0, MAX_FRAME_MS);
+}
 
 export interface LayerStats {
   total: number;
@@ -52,6 +69,8 @@ export class AircraftLayer {
   private moving = false;
   private raf = 0;
   private lastDraw = 0;
+  private lastSelected: number | null = null;
+  private lastSize = -1;
   private lastFrameTime = 0;
   private running = false;
   private globe = false;
@@ -120,11 +139,28 @@ export class AircraftLayer {
     this.moving = false;
   };
 
-  private loop = (): void => {
+  private loop = (time: number): void => {
     if (!this.running) return;
-    if (!this.moving) this.draw();
+    if (!this.moving && this.due(time)) this.draw();
     this.raf = requestAnimationFrame(this.loop);
   };
+
+  /** Draw now after a change the next idle frame would show late (filters, a programmatic selection). */
+  invalidate(): void {
+    this.lastDraw = 0;
+  }
+
+  private due(time: number): boolean {
+    const selected = this.opts.getSelected();
+    const size = this.opts.store.size;
+    if (selected !== this.lastSelected || size !== this.lastSize) {
+      this.lastSelected = selected;
+      this.lastSize = size;
+      return true;
+    }
+    // a little early rather than a whole display frame late
+    return time - this.lastDraw >= frameIntervalMs(this.opts.map.getZoom()) - 4;
+  }
 
   /** Nearest visible aircraft within ``radius`` CSS pixels of a point, from the last drawn frame. */
   hitTest(x: number, y: number, radius = 16): Plane | null {
@@ -146,6 +182,7 @@ export class AircraftLayer {
     this.opts.onClickPoint?.(e);
     const p = this.hitTest(e.point.x, e.point.y, 18);
     this.opts.onSelect(p ? p.hex : null);
+    this.invalidate();
   };
 
   private onHover = (e: MapMouseEvent): void => {

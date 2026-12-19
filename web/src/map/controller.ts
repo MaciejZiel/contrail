@@ -309,6 +309,7 @@ export class MapController {
 
   /** The filters changed in a way that changes what the server returns (thinned tiles, tracks). */
   filtersChanged(): void {
+    this.aircraft?.invalidate();
     clearTimeout(this.filterTimer);
     this.filterTimer = setTimeout(() => {
       this.recentTrails.filtersChanged();
