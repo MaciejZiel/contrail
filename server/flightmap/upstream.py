@@ -182,9 +182,9 @@ class TokenBucket:
             return True
         return False
 
-    def available(self) -> bool:
+    def available(self, tokens: float = 1.0) -> bool:
         self._refill()
-        return self._tokens >= 1.0
+        return self._tokens >= tokens
 
     def wait_time(self) -> float:
         self._refill()
