@@ -39,13 +39,13 @@
 - Search by callsign, registration, ICAO24, airport or airline, with a keyboard-friendly dropdown.
 - Click an airport on the map for decoded METAR and TAF, the airport's type, runways with length and surface, radio frequencies and links (OurAirports data), and counts and lists of arriving, departing and parked aircraft within 10 nm. Those are inferred from position and vertical rate, or from a route the server already knows; it is not a timetable.
 - Filters for altitude, airline, callsign prefix (several at once, for example `LO, RYR`), aircraft type (ICAO codes, several at once, `A32*` for a family; type a name to find the code) and ground traffic; everything, including the view, the selection, the filters and the track length, lives in the URL so any state can be shared.
-- The public ADSB.lol API is rate limited in practice (27 to 43 percent of my requests got HTTP 429), so the server keeps one shared request budget and tiles can be minutes old; the status chip shows how old. See "Data sources and limits" below.
+- Positions come from two community feeds, adsb.fi and ADSB.lol, under one shared request budget (about 1 request per second, most of it to adsb.fi, which allows that rate). Tiles can still be a minute or two old over a continent; the status chip shows how old. See "Data sources and limits" below.
 - On small screens the panel is a bottom sheet with three snap points on small screens, a side panel on desktop.
 - A demo mode with synthetic traffic, used by CI and for offline screenshots.
 
 ## Screenshots
 
-Self-hosted on a home server: [contrail.maciejzielinski.dev](https://contrail.maciejzielinski.dev) runs the real ADSB.lol feed, so coverage and freshness are limited by the public API (see below) and the status chip says how old the data is. These screenshots come from the live site:
+Self-hosted on a home server: [contrail.maciejzielinski.dev](https://contrail.maciejzielinski.dev) runs the real adsb.fi and ADSB.lol feeds, so coverage and freshness are limited by their public APIs (see below) and the status chip says how old the data is. These screenshots come from the live site:
 
 <p align="center">
   <img src="docs/screenshots/live-map.webp" alt="Live map of Europe with real traffic, aircraft coloured by altitude" width="49%">
@@ -107,7 +107,8 @@ cd ../web && npm ci && npm run dev               # app on http://localhost:5173 
 | `HOST`, `PORT` | `127.0.0.1`, `8000` | where the API listens |
 | `BASE_PATH` | empty | URL prefix if the reverse proxy does not strip it |
 | `DEMO_MODE` | `0` | synthetic traffic and weather, no network |
-| `UPSTREAM_BUDGET_RPS` | `0.15` | upper bound for requests per second to ADSB.lol (adapts downwards on 429) |
+| `UPSTREAM_BUDGET_RPS` | `1.0` (`0.15` without adsb.fi) | upper bound for tile requests per second, shared 85/15 between adsb.fi and ADSB.lol (adapts downwards on 429) |
+| `ADSBFI_URL` | `https://opendata.adsb.fi` | second tile source; empty uses ADSB.lol alone |
 | `PREFETCH_REGIONS` | Europe, US East, US West, eleven hubs | background coverage plan `name:south,north,west,east:priority:interval_s;...` (`all` for the world, `off` disables) |
 | `PREFETCH_ALWAYS` | `1` | prefetch even with no viewers (`0`: only for 15 minutes after the last viewer) |
 | `MAX_TILE_AGE_S` | `900` | data older than this counts as stale (`/health` fails); the map dims data older than two thirds of it |
@@ -126,7 +127,7 @@ The API is documented in [server/README.md](server/README.md).
 flowchart LR
     Browser["Browser<br/>Svelte + MapLibre + WebGL aircraft layer"] --> Nginx["nginx<br/>static files, gzip, 2 s micro-cache"]
     Nginx --> API["Starlette + uvicorn<br/>tile cache, trails, search"]
-    API --> ADSB["ADSB.lol<br/>one shared fetcher"]
+    API --> ADSB["adsb.fi + ADSB.lol<br/>one shared fetcher"]
     API --> Static["VRS standing data, AWC weather"]
     API --> DB[("SQLite<br/>trail checkpoints")]
     Browser -. "photos, called by the browser" .-> PS["Planespotters"]
@@ -146,6 +147,7 @@ Read this before you rely on the map. The numbers below were measured while buil
 
 | Need | Source | Terms / notes |
 |---|---|---|
+| Aircraft positions | [adsb.fi](https://adsb.fi) open data API (`/api/v3/lat/…/lon/…/dist/…`), community ADS-B receivers | Personal, non-commercial use only; adsb.fi is cited and linked in the UI. Public endpoints allow 1 request per second; the server uses about 0.85. It carries 85 percent of tile fetches. |
 | Aircraft positions | [ADSB.lol](https://adsb.lol) public API (`/v2/point`), community ADS-B receivers | Data is ODbL 1.0: it is credited in the UI. The `/api/v1` output re-publishes it, so it is offered under the same licence (`X-Data-License` header on every API response); the app has no bulk export. The API has no published rate limit ("dynamic, based on load"). |
 | Route of a flight | VRS standing data (CC0), served by ADSB.lol | Scheduled route for the callsign; shown only if the aircraft plausibly is on it. |
 | Airline and aircraft type names | VRS standing data (CC0) | Bundled. |
@@ -163,7 +165,8 @@ Read this before you rely on the map. The numbers below were measured while buil
 - Consequence: a **cold start of a large region is slow**. In a real 15 minute run only 67 of the 79 Europe tiles had loaded, and tile data was 4 to 5 minutes old on median. Zoomed in on a city or country the picture is fresh within seconds; zoomed out over a continent it is a mosaic of areas of different age, dead-reckoned in between. The status chip says how old the oldest area is. It does not pretend otherwise.
 - **Coverage is a plan, not a promise.** After the tiles somebody is looking at (always first, refreshed about every 10 s anywhere in the world), spare budget goes to a short list shared by weight: Europe 60 percent (target 5 minutes per tile), US East and West 30 percent (15 minutes), and eleven busy hubs (Dubai, Singapore, Hong Kong, Shanghai, Beijing, Tokyo, Delhi, Mumbai, Sao Paulo, Johannesburg, Sydney) 10 percent (30 minutes): under 200 of the 751 tiles that contain an airport. Everything else is fetched only on demand. Tiles that keep coming back empty (ocean, desert, polar) are looked at 20 to 60 times less often. At about 0.15 requests per second even this is more than one IP can keep fresh: the targets are an order and a rate, not a promise, and `/api/v1/status` reports the real median and oldest age per class.
 - **Old data is dimmed, then hidden.** Aircraft whose area was last refreshed more than 10 minutes ago are drawn as grey ghosts at their last known position, and beyond 30 minutes (`GHOST_AGE_S`) they disappear (server and client agree on the cap, and the server frees the memory). The flight panel shows both the age of the aircraft's last position and of its area.
-- The server is a polite client: one shared fetcher, a global budget (`UPSTREAM_BUDGET_RPS`, default 0.15), automatic back-off on 429, tiles that are usually empty (ocean, polar) are refreshed far less often, and the background plan is what it keeps warm.
+- Since December 2026 adsb.fi carries most tile fetches (it allows 1 request per second against roughly 0.15 for ADSB.lol), which made tiles about five times fresher: in a two minute run from cold, 122 tiles and 3,592 aircraft had loaded with 1.6 percent errors. Each source gets its own share of the budget; a source that refuses (429) or fails rests from 10 seconds up to 5 minutes and the other one takes its turns, so one feed going down slows the map instead of emptying it.
+- The server is a polite client: one shared fetcher, a global budget (`UPSTREAM_BUDGET_RPS`, default 1.0 with adsb.fi), automatic back-off on 429, tiles that are usually empty (ocean, polar) are refreshed far less often, and the background plan is what it keeps warm.
 - **OpenSky Network is not used.** Its terms require a written licence for any operational use of its REST API in a live service. **airplanes.live is not used** either: its terms allow personal, non-commercial use only and forbid re-publishing the data. adsbdb.com is not used because its route data may not be copied into other databases.
 - The flight track is **our own record** of what the server has seen since it first looked at the aircraft. There is no permitted source for a complete trace from take-off, so a flight first seen mid-air gets a dashed, labelled "estimated path" from its origin airport.
 - Arrival times are estimates (remaining great-circle distance divided by current ground speed). Airport arrivals and departures are inferred from aircraft behaviour (and from a route the server happens to have cached), not from schedules; the server never looks up routes for an airport page.
@@ -227,4 +230,4 @@ docs/history.md     how v1 turned into this rebuild, and what running it taught 
 ## Licence and attribution
 
 
-Code: MIT, see [LICENSE](LICENSE). Third-party components and data, including one line per type photo, are listed in [3rdparty_licenses.md](3rdparty_licenses.md); photo credits are in [web/public/type-photos/ATTRIBUTIONS.md](web/public/type-photos/ATTRIBUTIONS.md). Aircraft data: [ADSB.lol](https://adsb.lol) (ODbL 1.0). Map data: OpenStreetMap contributors via OpenFreeMap and OpenMapTiles. Weather: NOAA Aviation Weather Center. Photos: Planespotters.net photographers and Wikimedia Commons authors as credited next to each image.
+Code: MIT, see [LICENSE](LICENSE). Third-party components and data, including one line per type photo, are listed in [3rdparty_licenses.md](3rdparty_licenses.md); photo credits are in [web/public/type-photos/ATTRIBUTIONS.md](web/public/type-photos/ATTRIBUTIONS.md). Aircraft data: [ADSB.lol](https://adsb.lol) (ODbL 1.0) and [adsb.fi](https://adsb.fi) (personal, non-commercial use). Map data: OpenStreetMap contributors via OpenFreeMap and OpenMapTiles. Weather: NOAA Aviation Weather Center. Photos: Planespotters.net photographers and Wikimedia Commons authors as credited next to each image.

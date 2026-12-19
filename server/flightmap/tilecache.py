@@ -304,6 +304,7 @@ class TileCache:
         ages = sorted(wall - s.entry.fetched_at for s in self._states.values() if s.entry)
         return {
             "provider": self.provider.name,
+            "sources": sources() if callable(sources := getattr(self.provider, "status", None)) else None,
             "ok": self.status.ok,
             "last_error": re.sub(r"https?://\S+", "<upstream>", self.status.last_error)[:120],
             "last_error_age_s": round(wall - self.status.last_error_at, 1)

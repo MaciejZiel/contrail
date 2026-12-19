@@ -51,3 +51,14 @@ returns (urllib has no limit on DNS) would have frozen the single tile thread, a
 Since then every tile fetch and upstream request has a total time limit, `/health` returns 503 with the
 reason and the age of the last successful fetch, and the freshness pill on the map turns red when the feed
 itself has stopped.
+
+## A second feed (December 2026)
+
+Compared with a commercial tracker the map felt empty and slow. Two numbers explained it. Over Europe at zoom 5
+the server held 6,286 aircraft but drew about 165, because thinning kept one aircraft per 36 pixel cell. And at
+0.15 requests per second for 183 planned tiles, the median tile was 8 minutes old, the oldest 28.
+
+Thinning now keeps one aircraft per 12 pixel cell, so busy airspace looks busy. The adsb.fi open data API
+answers the same ADSBExchange-v2 records, allows 1 request per second for personal non-commercial use, and
+asks to be cited, so it now carries 85 percent of tile fetches next to ADSB.lol. Each source has its own
+share and rests on its own after a refusal.

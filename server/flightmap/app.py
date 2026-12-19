@@ -37,7 +37,9 @@ from .filtering import AircraftFilter, hexes_matching, suggest_types, type_count
 from .index import AircraftIndex
 from .models import Aircraft
 from .providers import TileProvider
+from .providers.adsbfi import AdsbFiProvider
 from .providers.adsblol import AdsbLolProvider
+from .providers.pool import PooledProvider
 from .providers.routes import Route, RouteProvider, is_plausible, progress
 from .providers.weather import Metar, WeatherProvider
 from .reference import airline_for_callsign, airline_name, type_name
@@ -103,7 +105,10 @@ CONTENT_SECURITY_POLICY = (
     "font-src 'self'; frame-ancestors 'none'; base-uri 'self'; object-src 'none'"
 )
 ICON_FILES = frozenset({"favicon.svg", "favicon.ico", "favicon-32.png", "apple-touch-icon.png"})
-DATA_LICENSE = "ODbL-1.0; aircraft data from ADSB.lol (https://adsb.lol), see https://opendatacommons.org/licenses/odbl/1-0/"
+DATA_LICENSE = (
+    "ODbL-1.0 for aircraft data from ADSB.lol (https://adsb.lol), see https://opendatacommons.org/licenses/odbl/1-0/;"
+    " aircraft data from adsb.fi (https://adsb.fi) is for personal, non-commercial use only"
+)
 
 
 class SecurityHeaders:
@@ -759,12 +764,24 @@ async def save_tile_snapshot(cache: TileCache, path: str) -> None:
         log.exception("could not save the tile snapshot")
 
 
+LOL_SHARE = 0.15
+LOL_SHARE_REST = 1.0 - LOL_SHARE
+
+
 def build_provider(
-    settings: Settings, tiles: UpstreamClient | None, lookups: UpstreamClient | None
+    settings: Settings,
+    tiles: UpstreamClient | None,
+    lookups: UpstreamClient | None,
+    second: UpstreamClient | None = None,
 ) -> TileProvider:
     if settings.demo_mode or tiles is None:
         return DemoProvider()
-    return AdsbLolProvider(tiles, settings.adsblol_url, lookup_client=lookups)
+    lol = AdsbLolProvider(tiles, settings.adsblol_url, lookup_client=lookups)
+    if not settings.adsbfi_url or second is None:
+        return lol
+    # Shares follow what each source sustains: ADSB.lol about 0.15 request/s, adsb.fi up to 1.
+    fi = AdsbFiProvider(second, settings.adsbfi_url)
+    return PooledProvider([(fi, LOL_SHARE_REST), (lol, LOL_SHARE)], lookups=lol)
 
 
 def create_app(settings: Settings | None = None, provider: TileProvider | None = None) -> Starlette:
@@ -773,7 +790,8 @@ def create_app(settings: Settings | None = None, provider: TileProvider | None =
     # Separate threads: tile fetching must never queue behind lookups, routes or weather.
     tile_client = UpstreamClient(settings.user_agent, workers=1) if live else None
     side_client = UpstreamClient(settings.user_agent, workers=2) if live else None
-    tile_provider = provider or build_provider(settings, tile_client, side_client)
+    fi_client = UpstreamClient(settings.user_agent, workers=1) if live and settings.adsbfi_url else None
+    tile_provider = provider or build_provider(settings, tile_client, side_client, fi_client)
     traffic_tiles = load_traffic_tiles()
     plan = build_plan(parse_regions(settings.prefetch_regions), traffic_tiles)
     cache = TileCache(
@@ -843,7 +861,7 @@ def create_app(settings: Settings | None = None, provider: TileProvider | None =
                 with contextlib.suppress(OSError):
                     cache.save_snapshot(snapshot_path)
             await trails.stop()
-            for c in {tile_client, side_client}:
+            for c in {tile_client, side_client, fi_client}:
                 if c:
                     c.close()
 
