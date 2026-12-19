@@ -12,7 +12,7 @@
   import { installGlobalHandlers } from "./core/diagnostics";
   import { startFallbackFeed } from "./core/fallbackFeed";
   import type { Poller } from "./core/poller";
-  import { MapController } from "./map/controller";
+  import type { MapController } from "./map/controller";
   import { initProblem, resolveWorkerUrl, timeoutProblem, webgl2Available, webglProblem, type MapProblem } from "./map/startup";
   import MapProblemView from "./ui/MapProblem.svelte";
   import AircraftPanel from "./panel/AircraftPanel.svelte";
@@ -33,6 +33,10 @@
   const view0 = parseUrlState(location.search);
   let container: HTMLDivElement;
   let ctl: MapController | undefined;
+  // MapLibre is most of the JavaScript. Fetching it as its own chunk, started right away, lets the search
+  // bar and status render before it is parsed.
+  const controllerModule = import("./map/controller");
+  controllerModule.catch(() => undefined); // reported below when the map starts
   let airlineLabel = $state<string | null>(null);
   let sheetHeight = $state(0);
   const hadCenterParam = new URLSearchParams(location.search).has("c");
@@ -81,23 +85,28 @@
 
   function onSearchAircraft(a: SearchAircraft): void {
     selectAircraft(parseInt(a.hex, 16));
-    ctl?.flyTo(a.lat, a.lon, 8);
+    flyOrQueue(a.lat, a.lon, 8);
   }
   function onSearchAirport(a: SearchAirport): void {
     selectAirport(a.icao);
-    ctl?.flyTo(a.lat, a.lon, 10);
+    flyOrQueue(a.lat, a.lon, 10);
   }
   function onSearchAirline(a: SearchAirline): void {
     ui.filters = { ...ui.filters, airline: a.code };
     airlineLabel = a.name;
   }
 
-  let pendingLocate: { lat: number; lon: number } | null = null;
+  let pendingLocate: { lat: number; lon: number; zoom: number } | null = null;
+
+  /** Move the map, or remember the move until the map has loaded (the interface can answer before it). */
+  function flyOrQueue(lat: number, lon: number, zoom: number): void {
+    if (ctl) ctl.flyTo(lat, lon, zoom);
+    else pendingLocate = { lat, lon, zoom };
+  }
 
   function locateSelected(lat: number, lon: number): void {
     if (hadCenterParam) return;
-    if (ctl) ctl.flyTo(lat, lon, 8);
-    else pendingLocate = { lat, lon }; // the panel can answer before the map has started
+    flyOrQueue(lat, lon, 8);
   }
 
   // filters change URL state; the aircraft layer reads them on every frame
@@ -167,12 +176,18 @@
       const worker = await resolveWorkerUrl(__MAPLIBRE_DIR__, document.baseURI);
       if (!alive) return;
       if ("problem" in worker) return showProblem(worker.problem, view);
+      // the map must finish loading in reasonable time, or the visitor gets an explanation instead of a blank
+      // page; armed before the map code is fetched, since that download can hang too
+      timers.push(setTimeout(() => !loaded && alive && showProblem(timeoutProblem(), view), 15000));
       let c: MapController;
       try {
+        const { MapController } = await controllerModule;
+        if (!alive || ui.problem) return;
         c = new MapController({
           container,
           store,
-          view,
+          // settings changed while the map code was loading win over the URL
+          view: { ...view, globe: ui.globe },
           offline: params.get("bm") === "offline",
           theme: themeState.theme,
           workerUrl: worker.url,
@@ -192,10 +207,8 @@
         return showProblem(initProblem(err instanceof Error ? err.message : String(err)), view);
       }
       ctl = c;
-      if (view.trails) c.setRecentTrails(view.trails);
-      if (pendingLocate) c.flyTo(pendingLocate.lat, pendingLocate.lon, 8);
-      // the map must finish loading in reasonable time, or the visitor gets an explanation instead of a blank page
-      timers.push(setTimeout(() => !loaded && alive && showProblem(timeoutProblem(), view), 15000));
+      if (ui.trails) c.setRecentTrails(ui.trails);
+      if (pendingLocate) c.flyTo(pendingLocate.lat, pendingLocate.lon, pendingLocate.zoom);
       c.setAirportHighlight(ui.airport);
       const code = view.filters.airline;
       if (code) {

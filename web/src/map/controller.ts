@@ -137,6 +137,8 @@ export class MapController {
       getKeep: () => (o.getSelected() === null ? null : o.getSelected()!.toString(16).padStart(6, "0")),
       onSnapshot: (snapshot) => {
         o.store.apply(snapshot, serverNow());
+        // new positions show (and become clickable) at once, not at the next idle frame
+        this.aircraft?.invalidate();
         o.onData();
       },
       onStatus: o.onStatus,
