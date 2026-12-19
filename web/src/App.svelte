@@ -12,7 +12,7 @@
   import { installGlobalHandlers } from "./core/diagnostics";
   import { startFallbackFeed } from "./core/fallbackFeed";
   import type { Poller } from "./core/poller";
-  import { MapController } from "./map/controller";
+  import type { MapController } from "./map/controller";
   import { initProblem, resolveWorkerUrl, timeoutProblem, webgl2Available, webglProblem, type MapProblem } from "./map/startup";
   import MapProblemView from "./ui/MapProblem.svelte";
   import AircraftPanel from "./panel/AircraftPanel.svelte";
@@ -33,6 +33,10 @@
   const view0 = parseUrlState(location.search);
   let container: HTMLDivElement;
   let ctl: MapController | undefined;
+  // MapLibre is most of the JavaScript. Fetching it as its own chunk, started right away, lets the search
+  // bar and status render before it is parsed.
+  const controllerModule = import("./map/controller");
+  controllerModule.catch(() => undefined); // reported below when the map starts
   let airlineLabel = $state<string | null>(null);
   let sheetHeight = $state(0);
   const hadCenterParam = new URLSearchParams(location.search).has("c");
@@ -169,6 +173,8 @@
       if ("problem" in worker) return showProblem(worker.problem, view);
       let c: MapController;
       try {
+        const { MapController } = await controllerModule;
+        if (!alive) return;
         c = new MapController({
           container,
           store,
