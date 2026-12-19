@@ -33,6 +33,7 @@ class AppBase(unittest.IsolatedAsyncioTestCase):
         self.tmp = tempfile.TemporaryDirectory()
         self.settings = Settings(
             adsblol_url=f"http://127.0.0.1:{port}",
+            adsbfi_url=f"http://127.0.0.1:{port}",
             routes_url=f"http://127.0.0.1:{port}",
             weather_url=f"http://127.0.0.1:{port}",
             data_dir=self.tmp.name,

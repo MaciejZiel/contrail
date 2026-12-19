@@ -4,10 +4,10 @@ from __future__ import annotations
 
 from .models import Aircraft
 
-# Cell size in degrees per integer map zoom: a cell is about 36 CSS pixels wide on a map whose world
-# is 512 * 2**zoom pixels across (36 * 360 / (512 * 2**zoom)). At most one aircraft is drawn per cell, so a
-# 1280 x 800 viewport never shows more than about 800 aircraft below zoom 7.
-CELL_DEG_BY_ZOOM: dict[int, float] = {2: 6.3, 3: 3.2, 4: 1.6, 5: 0.8, 6: 0.4}
+# Cell size in degrees per integer map zoom: a cell is about 12 CSS pixels wide on a map whose world
+# is 512 * 2**zoom pixels across (12 * 360 / (512 * 2**zoom)). At most one aircraft is drawn per cell. Busy
+# regions stay dense, the way traffic really looks, while a world view keeps to a few thousand aircraft.
+CELL_DEG_BY_ZOOM: dict[int, float] = {2: 2.1, 3: 1.05, 4: 0.53, 5: 0.26, 6: 0.13}
 FULL_DENSITY_ZOOM = 7
 
 

@@ -19,6 +19,7 @@ _HEX = re.compile(r"^/v2/hex/([0-9a-fA-F]{6})$")
 _EXACT = re.compile(r"^/v2/(callsign|reg|hex)/([A-Za-z0-9-]+)$")
 _WEATHER = re.compile(r"^/api/data/(metar|taf)\?ids=([A-Za-z0-9]+)&format=json$")
 _POINT = re.compile(r"^/v2/point/(-?\d+(?:\.\d+)?)/(-?\d+(?:\.\d+)?)/(\d+)$")
+_POINT_FI = re.compile(r"^/api/v3/lat/(-?\d+(?:\.\d+)?)/lon/(-?\d+(?:\.\d+)?)/dist/(\d+)$")  # adsb.fi
 
 
 def make_handler(traffic: DemoTraffic) -> type[BaseHTTPRequestHandler]:
@@ -66,7 +67,7 @@ def make_handler(traffic: DemoTraffic) -> type[BaseHTTPRequestHandler]:
                 rec = traffic.by_hex(h[1])
                 self._send(200, json.dumps({"ac": [rec] if rec else [], "total": 1 if rec else 0}).encode())
                 return
-            m = _POINT.match(self.path)
+            m = _POINT.match(self.path) or _POINT_FI.match(self.path)
             if m:
                 payload = traffic.point(float(m[1]), float(m[2]), float(m[3]))
                 self._send(200, json.dumps(payload).encode())

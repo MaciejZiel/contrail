@@ -29,6 +29,8 @@ class Settings:
     demo_mode: bool = False
     gzip: bool = True
     adsblol_url: str = "https://api.adsb.lol"
+    # Second tile source; empty turns it off. It allows 1 request/s, ADSB.lol about 0.15.
+    adsbfi_url: str = "https://opendata.adsb.fi"
     routes_url: str = "https://vrs-standing-data.adsb.lol"
     weather_url: str = "https://aviationweather.gov"
     trail_retention_s: float = 2700.0
@@ -60,6 +62,7 @@ class Settings:
             demo_mode=_bool(e.get("DEMO_MODE"), False),
             gzip=_bool(e.get("GZIP"), True),
             adsblol_url=e.get("ADSBLOL_URL", "https://api.adsb.lol").rstrip("/"),
+            adsbfi_url=e.get("ADSBFI_URL", "https://opendata.adsb.fi").rstrip("/"),
             routes_url=e.get("ROUTES_URL", "https://vrs-standing-data.adsb.lol").rstrip("/"),
             weather_url=e.get("WEATHER_URL", "https://aviationweather.gov").rstrip("/"),
             trail_retention_s=float(e.get("TRAIL_RETENTION_S", "2700")),
@@ -72,7 +75,12 @@ class Settings:
             prefetch_idle_s=float(e.get("PREFETCH_IDLE_S", "900")),
             prefetch_always=_bool(e.get("PREFETCH_ALWAYS"), True),
             upstream_budget_rps=float(
-                e.get("UPSTREAM_BUDGET_RPS", "100" if _bool(e.get("DEMO_MODE"), False) else "0.15")
+                e.get(
+                    "UPSTREAM_BUDGET_RPS",
+                    "100"
+                    if _bool(e.get("DEMO_MODE"), False)
+                    else ("1.0" if e.get("ADSBFI_URL", "https://opendata.adsb.fi") else "0.15"),
+                )
             ),
             tile_ttl_s=float(e.get("TILE_TTL_S", "10")),
             hot_window_s=float(e.get("HOT_WINDOW_S", "60")),
