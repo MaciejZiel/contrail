@@ -146,6 +146,7 @@ class TileCache:
         self.expire_listeners: list[Callable[[Tile], None]] = []
         self._last_request = 0.0
         self._inflight: dict[Tile, asyncio.Task[None]] = {}
+        self._spare_inflight = False
         self._bucket = TokenBucket(
             self.budget_rps, burst=1.0 if self.budget_rps <= 2 else 4.0, clock=self.clock
         )
@@ -506,6 +507,9 @@ class TileCache:
         self._served[prio] += 1
         return chosen[prio][1]
 
+    def _spare_done(self, _task: asyncio.Task[None]) -> None:
+        self._spare_inflight = False
+
     def _pick_spare(self, now: float) -> Tile | None:
         """Budget nobody else wants: refresh the planned tile furthest into its rest, busy tiles first.
 
@@ -524,8 +528,10 @@ class TileCache:
                 continue  # never fetched: _pick_prefetch already treats it as due
             if now < st.next_attempt or now - st.last_attempt < max(SPARE_MIN_AGE_S, self.ttl_s):
                 continue
-            if st.empty_streak >= 3:
-                continue  # ocean and desert stay on their long rest
+            if st.empty_streak >= 1:
+                # quiet tiles keep their own pace: polling an empty tile every 30 s would run its streak up
+                # within a minute and send it into the long rest meant for open ocean
+                continue
             score = (now - st.last_attempt) / self._refresh_interval(tile, st)
             score *= 1.0 + VALUE_WEIGHT * math.log2(1.0 + self._value(tile))
             if best is None or score > best[0]:
