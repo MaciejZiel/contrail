@@ -18,3 +18,9 @@ describe("frameIntervalMs", () => {
     expect(step).toBeCloseTo(0.5, 5);
   });
 });
+
+describe("frameIntervalMs at high latitude", () => {
+  it("redraws more often where Mercator magnifies the map", () => {
+    expect(frameIntervalMs(10, 60)).toBeCloseTo(frameIntervalMs(10, 0) / 2, 5);
+  });
+});
