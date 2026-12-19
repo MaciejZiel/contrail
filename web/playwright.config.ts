@@ -37,6 +37,7 @@ export default defineConfig({
       env: {
         PORT: String(API_PORT),
         ADSBLOL_URL: `http://127.0.0.1:${UPSTREAM_PORT}`,
+        ADSBFI_URL: `http://127.0.0.1:${UPSTREAM_PORT}`,
         UPSTREAM_BUDGET_RPS: "40",
         ROUTES_URL: `http://127.0.0.1:${UPSTREAM_PORT}`,
         TILE_TTL_S: "3",

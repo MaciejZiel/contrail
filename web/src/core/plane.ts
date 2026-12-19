@@ -45,6 +45,8 @@ export class Plane {
   turnRate = 0;
   /** Heading currently drawn; eased towards `track` each frame. */
   shownTrack = 0;
+  /** False while the shown heading is still visibly turning towards the reported one. */
+  trackSettled = true;
   /** Server time (seconds) the tile that carried this record was fetched. */
   fetchedAt = 0;
 
@@ -164,6 +166,7 @@ export class Plane {
     const d = angleDiff(this.shownTrack, target);
     const a = 1 - Math.exp(-frameDt / 0.35);
     this.shownTrack = (this.shownTrack + d * a + 360) % 360;
+    this.trackSettled = Math.abs(d * (1 - a)) < 3; // a steady turn stays under this
     return this.shownTrack;
   }
 }
