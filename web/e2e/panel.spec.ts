@@ -172,7 +172,9 @@ test("selecting an aircraft that the panel would cover pans it into view", async
     for (const p of f.store.planes) {
       if (p.onGround || !p.callsign) continue;
       const pos = f.layer.screenPosition(p.hex);
-      if (pos && pos.x > window.innerWidth - 330 && pos.x < window.innerWidth - 60 && pos.y > 150 && pos.y < 650) return { hex: p.hex, ...pos };
+      if (!pos || pos.x <= window.innerWidth - 330 || pos.x >= window.innerWidth - 60 || pos.y <= 150 || pos.y >= 650) continue;
+      // the legend and other controls sit over the map; a click there never reaches the aircraft
+      if (document.elementFromPoint(pos.x, pos.y)?.classList.contains("maplibregl-canvas")) return { hex: p.hex, ...pos };
     }
     return null;
   });
