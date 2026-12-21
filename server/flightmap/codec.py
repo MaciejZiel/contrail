@@ -43,6 +43,8 @@ UNKNOWN_I16 = 0x7FFF
 SOURCE_ADSBLOL = 1
 SOURCE_OPENSKY = 2
 SOURCE_DEMO = 3
+SOURCE_ADSBFI = 4
+SOURCE_POOLED = 5  # tiles from several sources, whichever had capacity
 
 
 def _clamp(value: int, lo: int, hi: int) -> int:

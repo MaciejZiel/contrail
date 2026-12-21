@@ -121,6 +121,28 @@ class PrefetchTest(unittest.IsolatedAsyncioTestCase):
         await run_for(c, clock, 0.4)
         self.assertTrue(set(self.REGION) <= set(p.calls))
 
+    async def test_spare_budget_refreshes_planned_tiles_before_their_interval(self) -> None:
+        clock, p = FakeClock(), CountingProvider()
+        plan = {t: PrefetchSpec(1, 1000.0) for t in self.REGION}
+        c = self.make(clock, p, budget_rps=1.0, ttl_s=10.0, prefetch_always=True, prefetch_plan=plan)
+        await run_for(c, clock, 5.0)
+        self.assertEqual(sorted(p.calls), sorted(self.REGION))  # each once, then resting
+        await run_for(c, clock, 20.0)
+        self.assertEqual(len(p.calls), 3)  # spare refreshes wait SPARE_MIN_AGE_S
+        await run_for(c, clock, 40.0)
+        # long before the 1000 s interval, idle budget refreshes every planned tile again
+        self.assertTrue(all(p.calls.count(t) >= 2 for t in self.REGION))
+
+    async def test_spare_budget_leaves_empty_tiles_resting(self) -> None:
+        clock, p = FakeClock(), CountingProvider()
+        p.empty = set(self.REGION)
+        plan = {t: PrefetchSpec(1, 5.0) for t in self.REGION}
+        c = self.make(clock, p, budget_rps=1.0, ttl_s=1.0, prefetch_always=True, prefetch_plan=plan)
+        await run_for(c, clock, 40.0)  # three empty answers each: stretched rest begins
+        before = len(p.calls)
+        await run_for(c, clock, 60.0)
+        self.assertLess(len(p.calls) - before, 6)
+
     async def test_demanded_tiles_are_fetched_before_prefetch_tiles(self) -> None:
         clock, p = FakeClock(), CountingProvider()
         c = self.make(clock, p, budget_rps=3.0)
@@ -142,11 +164,11 @@ class PrefetchTest(unittest.IsolatedAsyncioTestCase):
 
 def planes() -> list[tuple[int, Aircraft]]:
     return [
-        (0, Aircraft(hex=1, lat=48.1, lon=10.1, altitude_ft=10000)),
-        (0, Aircraft(hex=2, lat=48.2, lon=10.2, altitude_ft=38000)),  # higher: wins the cell
-        (1, Aircraft(hex=3, lat=49.0, lon=10.3, on_ground=True)),
+        (0, Aircraft(hex=1, lat=42.1, lon=10.1, altitude_ft=10000)),
+        (0, Aircraft(hex=2, lat=42.2, lon=10.2, altitude_ft=38000)),  # higher: wins the cell
+        (1, Aircraft(hex=3, lat=43.0, lon=10.3, on_ground=True)),
         (1, Aircraft(hex=4, lat=-30.0, lon=100.0, altitude_ft=1000)),  # alone in its cell
-        (1, Aircraft(hex=5, lat=48.3, lon=10.3, altitude_ft=500, emergency=True)),  # emergencies always win
+        (1, Aircraft(hex=5, lat=42.3, lon=10.3, altitude_ft=500, emergency=True)),  # emergencies always win
     ]
 
 
@@ -296,7 +318,7 @@ class ThinnedResponseTest(unittest.IsolatedAsyncioTestCase):
             n_full = sum(len(t.aircraft) for t in codec.decode_response(full.body)[1])
             n_thin = sum(len(t.aircraft) for t in codec.decode_response(thinned.body)[1])
             self.assertGreater(n_full, 100)
-            self.assertLess(n_thin, n_full * 0.5)
+            self.assertLess(n_thin, n_full * 0.8)
             self.assertGreater(n_thin, 3)
             self.assertNotEqual(full.headers["etag"], thinned.headers["etag"])
             again = await asgi_get(

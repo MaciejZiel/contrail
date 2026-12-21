@@ -98,10 +98,11 @@ export class MapController {
       new AttributionControl({
         compact: true,
         customAttribution:
-          '<a href="https://adsb.lol" target="_blank" rel="noopener">Aircraft data: ADSB.lol</a> (<a href="https://opendatacommons.org/licenses/odbl/1-0/" target="_blank" rel="noopener">ODbL 1.0</a>) · ' +
+          '<a href="https://adsb.lol" target="_blank" rel="noopener">Aircraft data: ADSB.lol</a> (<a href="https://opendatacommons.org/licenses/odbl/1-0/" target="_blank" rel="noopener">ODbL 1.0</a>) and <a href="https://adsb.fi" target="_blank" rel="noopener">adsb.fi</a> · ' +
           '<a href="https://ourairports.com" target="_blank" rel="noopener">Airports: OurAirports</a> · ' +
           '<a href="https://aviationweather.gov" target="_blank" rel="noopener">Weather: NOAA AWC</a> · ' +
-          '<a href="licenses/NOTICES.txt" target="_blank" rel="noopener">Licences</a>',
+          '<a href="licenses/NOTICES.txt" target="_blank" rel="noopener">Licences</a> · ' +
+          '<a href="https://maciejzielinski.dev/" target="_blank" rel="noopener">By Maciej Zieliński</a>',
       }),
       "bottom-left",
     );
@@ -138,6 +139,8 @@ export class MapController {
       getKeep: () => (o.getSelected() === null ? null : o.getSelected()!.toString(16).padStart(6, "0")),
       onSnapshot: (snapshot) => {
         o.store.apply(snapshot, serverNow());
+        // new positions show (and become clickable) at once, not at the next idle frame
+        this.aircraft?.invalidate();
         o.onData();
       },
       onStatus: o.onStatus,
@@ -317,6 +320,7 @@ export class MapController {
 
   /** The filters changed in a way that changes what the server returns (thinned tiles, tracks). */
   filtersChanged(): void {
+    this.aircraft?.invalidate();
     clearTimeout(this.filterTimer);
     this.filterTimer = setTimeout(() => {
       this.recentTrails.filtersChanged();

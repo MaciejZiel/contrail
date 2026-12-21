@@ -71,6 +71,8 @@ EMPTY_STRETCH = ((6, 8.0), (3, 4.0), (1, 2.0))
 # tile: a flood of new tiles can take a quarter of the budget, not all of it.
 COLD_EVERY = 4
 COLD_SHARE = 0.2  # of the budget, for immediate fetches on first sight of a tile
+# A planned tile is not fetched again from spare budget sooner than this after its last attempt.
+SPARE_MIN_AGE_S = 30.0
 COLD_BURST = 12.0
 
 UpdateListener = Callable[[Tile, list[Aircraft], float], None]
@@ -144,6 +146,7 @@ class TileCache:
         self.expire_listeners: list[Callable[[Tile], None]] = []
         self._last_request = 0.0
         self._inflight: dict[Tile, asyncio.Task[None]] = {}
+        self._spare_inflight = False
         self._bucket = TokenBucket(
             self.budget_rps, burst=1.0 if self.budget_rps <= 2 else 4.0, clock=self.clock
         )
@@ -304,6 +307,7 @@ class TileCache:
         ages = sorted(wall - s.entry.fetched_at for s in self._states.values() if s.entry)
         return {
             "provider": self.provider.name,
+            "sources": sources() if callable(sources := getattr(self.provider, "status", None)) else None,
             "ok": self.status.ok,
             "last_error": re.sub(r"https?://\S+", "<upstream>", self.status.last_error)[:120],
             "last_error_age_s": round(wall - self.status.last_error_at, 1)
@@ -503,6 +507,37 @@ class TileCache:
         self._served[prio] += 1
         return chosen[prio][1]
 
+    def _spare_done(self, _task: asyncio.Task[None]) -> None:
+        self._spare_inflight = False
+
+    def _pick_spare(self, now: float) -> Tile | None:
+        """Budget nobody else wants: refresh the planned tile furthest into its rest, busy tiles first.
+
+        Region intervals and the stretch for quiet tiles are sized for the smallest budget. With more
+        (several sources, a generous one), nothing is due most of the time and the rate stayed unused
+        while the map aged; spending it on the stalest tiles keeps it as fresh as the budget allows.
+        """
+        if not self._prefetch_active(now):
+            return None
+        best: tuple[float, Tile] | None = None
+        for tile in self.prefetch_plan:
+            if tile in self._inflight:
+                continue
+            st = self._states.get(tile)
+            if st is None or not st.last_attempt:
+                continue  # never fetched: _pick_prefetch already treats it as due
+            if now < st.next_attempt or now - st.last_attempt < max(SPARE_MIN_AGE_S, self.ttl_s):
+                continue
+            if st.empty_streak >= 1:
+                # quiet tiles keep their own pace: polling an empty tile every 30 s would run its streak up
+                # within a minute and send it into the long rest meant for open ocean
+                continue
+            score = (now - st.last_attempt) / self._refresh_interval(tile, st)
+            score *= 1.0 + VALUE_WEIGHT * math.log2(1.0 + self._value(tile))
+            if best is None or score > best[0]:
+                best = (score, tile)
+        return best[1] if best else None
+
     def _ensure_fetch(self, tile: Tile) -> asyncio.Task[None]:
         task = self._inflight.get(tile)
         if task is None:
@@ -682,7 +717,9 @@ class TileCache:
         scheduled = 0
         while len(self._inflight) < MAX_INFLIGHT and self._bucket.available():
             # viewers first (within their share), then the background plan, then viewers again with what is left
-            tile = self._pick(now) or self._pick_prefetch(now) or self._pick(now, 1.0)
+            tile = (
+                self._pick(now) or self._pick_prefetch(now) or self._pick(now, 1.0) or self._pick_spare(now)
+            )
             if tile is None:
                 break
             self._ensure_fetch(tile)

@@ -109,8 +109,9 @@ test("a deep link without a view centres on the aircraft", async ({ page }) => {
   await page.goto(`/?e2e=1&bm=offline&s=${hex}`);
   await expect(page.getByTestId("aircraft-panel")).toBeVisible();
   const info = await page.evaluate(async (h) => (await fetch(`api/v1/aircraft/${h}`)).json(), hex);
+  // the panel can open before the map code has loaded and __flights exists
   await expect
-    .poll(() => page.evaluate(() => (window as any).__flights.map.getZoom()), { timeout: 15_000 })
+    .poll(() => page.evaluate(() => (window as any).__flights?.map.getZoom() ?? 0), { timeout: 15_000 })
     .toBeGreaterThanOrEqual(7.9);
   const center = await page.evaluate(() => (window as any).__flights.map.getCenter());
   expect(Math.abs(center.lat - info.aircraft.lat)).toBeLessThan(6);
@@ -171,7 +172,9 @@ test("selecting an aircraft that the panel would cover pans it into view", async
     for (const p of f.store.planes) {
       if (p.onGround || !p.callsign) continue;
       const pos = f.layer.screenPosition(p.hex);
-      if (pos && pos.x > window.innerWidth - 330 && pos.x < window.innerWidth - 60 && pos.y > 150 && pos.y < 650) return { hex: p.hex, ...pos };
+      if (!pos || pos.x <= window.innerWidth - 330 || pos.x >= window.innerWidth - 60 || pos.y <= 150 || pos.y >= 650) continue;
+      // the legend and other controls sit over the map; a click there never reaches the aircraft
+      if (document.elementFromPoint(pos.x, pos.y)?.classList.contains("maplibregl-canvas")) return { hex: p.hex, ...pos };
     }
     return null;
   });

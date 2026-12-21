@@ -249,7 +249,7 @@
 
   <footer>
     <button class="ghost" onclick={copyLink}>{copied ? "Link copied" : "Copy link"}</button>
-    <span class="muted">Data: ADSB.lol · routes: VRS standing data</span>
+    <span class="muted">Data: ADSB.lol, adsb.fi · routes: VRS standing data</span>
   </footer>
   {/if}
   <span class="sr-only" aria-live="polite">{info.state === "ok" ? `Selected ${title}` : ""}</span>
