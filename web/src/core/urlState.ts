@@ -12,6 +12,8 @@ export interface ViewState {
   trails: TrailMinutes;
   /** Globe projection instead of the flat map. */
   globe: boolean;
+  /** The flight panel drawn as a flight deck (`fd=1`); false leaves the choice to the visitor's stored preference. */
+  deck: boolean;
 }
 
 export type TrailMinutes = 0 | 30 | 60;
@@ -25,6 +27,7 @@ export const DEFAULT_VIEW: ViewState = {
   filters: DEFAULT_FILTERS,
   trails: 0,
   globe: false,
+  deck: false,
 };
 
 const HEX = /^[0-9a-f]{6}$/;
@@ -62,6 +65,7 @@ export function parseUrlState(search: string): ViewState {
   const tr = Number(p.get("tr"));
   if (tr === 30 || tr === 60) view.trails = tr;
   if (p.get("g") === "1") view.globe = true;
+  if (p.get("fd") === "1") view.deck = true;
   return view;
 }
 
@@ -78,12 +82,13 @@ export function serializeUrlState(v: ViewState): string {
   if (v.filters.types.length) p.set("ty", v.filters.types.join(","));
   if (v.trails) p.set("tr", String(v.trails));
   if (v.globe) p.set("g", "1");
+  if (v.deck) p.set("fd", "1");
   return p.toString();
 }
 
 /** Parameters that are not view state (kept when we rewrite the URL). */
 export function preservedParams(search: string): URLSearchParams {
   const p = new URLSearchParams(search);
-  for (const k of ["c", "z", "s", "a", "alt", "air", "gnd", "cs", "ty", "tr", "g"]) p.delete(k);
+  for (const k of ["c", "z", "s", "a", "alt", "air", "gnd", "cs", "ty", "tr", "g", "fd"]) p.delete(k);
   return p;
 }

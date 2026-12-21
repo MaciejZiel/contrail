@@ -13,5 +13,5 @@ npm run test:e2e       # builds, then runs Playwright against the real server an
 node scripts/perf.mjs  # frame-time probe with 15,000 synthetic aircraft (GPU=1 for the real GPU)
 ```
 
-URL parameters: `c=lat,lon`, `z=zoom`, `s=icao24` (selected aircraft), `bm=offline` (bundled
+URL parameters: `c=lat,lon`, `z=zoom`, `s=icao24` (selected aircraft), `fd=1` (flight deck view of the panel), `bm=offline` (bundled
 Natural Earth basemap, no network), `e2e=1` (exposes test hooks on `window.__flights`).
